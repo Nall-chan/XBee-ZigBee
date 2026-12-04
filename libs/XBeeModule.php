@@ -10,7 +10,7 @@ declare(strict_types=1);
  * @file          XBeeModule.php
  * @author        Michael Tröger <nall4chan@gmail.com>
  * @copyright     2015-2026 Michael Tröger
- * @license       https://creativecommons.org/licenses/by-nc-sa/4.0/ CC BY-NC-SA 4.0
+ * @license       Custom Non-Commercial Share-Alike License (see LICENSE)
  * @version       3.0
  *
  * Gemeinsame Konstanten und Hilfsfunktionen der Module.

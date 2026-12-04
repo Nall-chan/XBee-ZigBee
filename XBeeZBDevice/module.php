@@ -10,7 +10,7 @@ declare(strict_types=1);
  * @file          module.php
  * @author        Michael Tröger <nall4chan@gmail.com>
  * @copyright     2015-2026 Michael Tröger
- * @license       https://creativecommons.org/licenses/by-nc-sa/4.0/ CC BY-NC-SA 4.0
+ * @license       Custom Non-Commercial Share-Alike License (see LICENSE)
  * @version       3.0
  */
 require_once __DIR__ . '/../libs/XBeeModule.php';
@@ -209,7 +209,7 @@ class XBeeZigBeeDevice extends IPSModuleStrict
      * IPS-Instanzfunktion XBEE_WriteParameter.
      *
      * @deprecated Wird mit Version 3.10 entfernt, ersetzt durch XBEE_WriteParameterHex.
-     *             Ab Symcon 10.0 müssen Zeichenketten gültiges UTF-8 sein, Byte-Strings sind damit nicht mehr möglich.
+     *             Zeichenketten müssen gültiges UTF-8 sein, Byte-Strings mit Werten ab 0x80 lassen sich nicht übertragen.
      *
      * @param string $Parameter AT-Kommando des Parameters.
      * @param string $Value     Wert als Byte-String.
@@ -226,7 +226,7 @@ class XBeeZigBeeDevice extends IPSModuleStrict
      * IPS-Instanzfunktion XBEE_ReadParameter.
      *
      * @deprecated Wird mit Version 3.10 entfernt, ersetzt durch XBEE_ReadParameterHex.
-     *             Ab Symcon 10.0 müssen Zeichenketten gültiges UTF-8 sein, Byte-Strings sind damit nicht mehr möglich.
+     *             Zeichenketten müssen gültiges UTF-8 sein, Byte-Strings mit Werten ab 0x80 lassen sich nicht übertragen.
      *
      * @param string $Parameter AT-Kommando des Parameters.
      *
