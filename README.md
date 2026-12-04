@@ -38,7 +38,7 @@ Einbindung eines ZigBee-Netzwerks aus XBee-Funkmodulen (ZigBee, Serie 2) von Dig
 - Empfang von IO-Samples, die ein XBee zyklisch oder bei Änderung eines Eingangs sendet.  
 - Lesen und Schreiben der Parameter (AT-Kommandos) aller XBee im Netzwerk.  
 
-![Datenfluss](imgs/datenfluss.png)  
+![Datenfluss in Symcon](imgs/dataflow_overview.svg)  
 
 ## Vorbemerkungen
 
@@ -139,7 +139,7 @@ Bildet die serielle Schnittstelle eines entfernten XBee (Router oder EndDevice) 
 
 Bildet die analogen und digitalen IO-Pins eines XBee als Statusvariablen ab und liest und schreibt dessen Parameter.  
 
-![Anbindung der Device-Instanzen](imgs/datenfluss2.png)  
+![Anbindung der Device-Instanzen](imgs/dataflow_device.svg)  
 
 ## 5. Anhang
 

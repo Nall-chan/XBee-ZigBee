@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1" width="960" height="550" viewBox="0 0 960 550">
+  <title>XBee ZigBee – Anbindung der Device-Instanzen</title>
+  <defs>
+    <marker id="ae" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#57606a"/>
+    </marker>
+    <marker id="as" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="8" markerHeight="8" orient="auto">
+      <path d="M10,0 L0,5 L10,10 z" fill="#57606a"/>
+    </marker>
+    <style type="text/css">
+      text { font-family: "Segoe UI", Helvetica, Arial, sans-serif; fill: #1f2328; }
+      .h { font-size: 14px; font-weight: bold; }
+      .s { font-size: 12px; }
+      .m { font-size: 12px; fill: #57606a; }
+      .title { font-size: 18px; font-weight: bold; }
+      .ln { stroke: #57606a; stroke-width: 1.5; fill: none; }
+      .gray { fill: #f0f2f4; stroke: #8c959f; stroke-width: 1.2; }
+      .blue { fill: #ddf4ff; stroke: #54aeff; stroke-width: 1.2; }
+      .orange { fill: #fff1e5; stroke: #fb8f44; stroke-width: 1.2; }
+      .green { fill: #dafbe1; stroke: #4ac26b; stroke-width: 1.2; }
+    </style>
+  </defs>
+  <rect x="0.5" y="0.5" width="959" height="549" rx="12" fill="#ffffff" stroke="#d0d7de"/>
+  <text class="title" x="480" y="34" text-anchor="middle">XBee ZigBee – Anbindung der Device-Instanzen</text>
+
+  <!-- serial port -->
+  <rect class="blue" x="280" y="56" width="400" height="58" rx="8"/>
+  <text class="h" x="480" y="80" text-anchor="middle">Serial Port (Symcon I/O)</text>
+  <text class="s" x="480" y="101" text-anchor="middle">Schnittstelle des Coordinators</text>
+
+  <line class="ln" x1="480" y1="116" x2="480" y2="164" marker-start="url(#as)" marker-end="url(#ae)"/>
+
+  <!-- gateway -->
+  <rect class="orange" x="230" y="166" width="500" height="58" rx="8"/>
+  <text class="h" x="480" y="190" text-anchor="middle">XBee ZigBee Gateway</text>
+  <text class="s" x="480" y="211" text-anchor="middle">Coordinator</text>
+
+  <!-- branches -->
+  <line class="ln" x1="330" y1="226" x2="176" y2="286" marker-start="url(#as)" marker-end="url(#ae)"/>
+  <line class="ln" x1="480" y1="226" x2="480" y2="286" marker-start="url(#as)" marker-end="url(#ae)"/>
+  <line class="ln" x1="630" y1="226" x2="784" y2="286" marker-start="url(#as)" marker-end="url(#ae)"/>
+
+  <!-- splitter 1 -->
+  <rect class="orange" x="30" y="290" width="280" height="58" rx="8"/>
+  <text class="h" x="170" y="314" text-anchor="middle">XBee ZigBee Splitter</text>
+  <text class="s" x="170" y="335" text-anchor="middle">entfernter XBee, z. B. Router</text>
+
+  <!-- device coordinator -->
+  <rect class="green" x="340" y="290" width="280" height="98" rx="8"/>
+  <text class="h" x="480" y="314" text-anchor="middle">XBee ZigBee Device</text>
+  <text class="s" x="480" y="335" text-anchor="middle">IO-Pins und Parameter des Coordinators</text>
+  <line x1="356" y1="348" x2="604" y2="348" stroke="#4ac26b" stroke-width="1"/>
+  <text class="m" x="480" y="370" text-anchor="middle">Abfrage nur über das Intervall</text>
+
+  <!-- splitter 2 -->
+  <rect class="orange" x="650" y="290" width="280" height="58" rx="8"/>
+  <text class="h" x="790" y="314" text-anchor="middle">XBee ZigBee Splitter</text>
+  <text class="s" x="790" y="335" text-anchor="middle">entfernter XBee, z. B. EndDevice</text>
+
+  <line class="ln" x1="170" y1="350" x2="170" y2="408" marker-start="url(#as)" marker-end="url(#ae)"/>
+  <line class="ln" x1="790" y1="350" x2="790" y2="408" marker-start="url(#as)" marker-end="url(#ae)"/>
+
+  <!-- device 1 -->
+  <rect class="green" x="30" y="410" width="280" height="98" rx="8"/>
+  <text class="h" x="170" y="434" text-anchor="middle">XBee ZigBee Device</text>
+  <text class="s" x="170" y="455" text-anchor="middle">IO-Pins und Parameter des Routers</text>
+  <line x1="46" y1="468" x2="294" y2="468" stroke="#4ac26b" stroke-width="1"/>
+  <text class="m" x="170" y="490" text-anchor="middle">IO-Samples, Abfrage, Schalten</text>
+
+  <!-- device 2 -->
+  <rect class="green" x="650" y="410" width="280" height="98" rx="8"/>
+  <text class="h" x="790" y="434" text-anchor="middle">XBee ZigBee Device</text>
+  <text class="s" x="790" y="455" text-anchor="middle">IO-Pins und Parameter des EndDevice</text>
+  <line x1="666" y1="468" x2="914" y2="468" stroke="#4ac26b" stroke-width="1"/>
+  <text class="m" x="790" y="490" text-anchor="middle">IO-Samples, Abfrage, Schalten</text>
+
+  <text class="m" x="480" y="458" text-anchor="middle">Die übergeordnete Instanz bestimmt,</text>
+  <text class="m" x="480" y="476" text-anchor="middle">zu welchem XBee ein Device gehört.</text>
+</svg>
