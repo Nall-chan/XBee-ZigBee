@@ -481,7 +481,7 @@ class XBeeZigBeeGateway extends IPSModuleStrict
         if ($Changed) {
             $this->SendDataToChildren(Reply::Nodes($this->LocalAddr64, $Nodes));
         }
-        $this->SendToSplitter($Node, Kind::NodeInfo, ['DeviceType' => $Node->DeviceType, 'Parent' => bin2hex($Node->Parent)]);
+        $this->SendToSplitter($Node, Kind::NodeInfo, ['DeviceType' => $Node->DeviceType, 'Parent' => bin2hex($Node->Parent), 'Addr16' => bin2hex($Node->Addr16)]);
     }
 
     /**

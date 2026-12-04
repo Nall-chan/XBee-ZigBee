@@ -84,17 +84,27 @@ IPS_ApplyChanges(12345);
 
 ## 5. Statusvariablen
 
-Dieses Modul legt keine Statusvariablen an.  
+Die Werte stammen vom Gateway und werden gesetzt, wenn der XBee auf ein Node Discovery antwortet oder sich selbst im Netzwerk meldet. Bis dahin sind sie leer.
+
+| Name               | Ident            | Typ    | Beschreibung                                                        |
+| :----------------- | :--------------- | :----- | :------------------------------------------------------------------ |
+| Gerätetyp          | `DeviceType`     | string | Rolle des XBee im Netzwerk: Coordinator, Router oder EndDevice      |
+| Netzwerkadresse    | `NetworkAddress` | string | 16-Bit-Adresse des XBee (hexadezimal); sie kann sich ändern         |
+| Adresse des Parent | `ParentAddress`  | string | 16-Bit-Adresse des Routers, über den ein EndDevice angebunden ist; bei Routern leer |  
 
 ## 6. Visualisierung
 
 ### Kachel Visualisierung
 
-Dieses Modul ist nicht für die Visualisierung vorgesehen.  
+Gerätetyp und Adressen werden als Text angezeigt. Für die Visualisierung ist der Splitter in der Regel nicht von Bedeutung.  
+
+![Kachel Visualisierung](imgs/tile_list.png)  
 
 ### WebFront Visualisierung
 
-Dieses Modul ist nicht für die Visualisierung vorgesehen.  
+Gerätetyp und Adressen werden als Text angezeigt.  
+
+![WebFront Visualisierung](imgs/webfront.png)  
 
 ## 7. PHP-Befehlsreferenz
 

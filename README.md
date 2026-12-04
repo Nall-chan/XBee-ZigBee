@@ -178,6 +178,11 @@ Bildet die analogen und digitalen IO-Pins eines XBee als Statusvariablen ab und 
 - XBee ZigBee Device: `XBEE_ReadParameterHex` und `XBEE_WriteParameterHex`. Die Kommandos `WR` (dauerhaft speichern) und `AC` (Änderungen anwenden) können ohne Wert gesendet werden.  
 - XBee ZigBee Gateway: `XBEE_SendBroadcastHex` sendet Daten als Broadcast an alle XBee im Netzwerk.  
 
+**Neue Statusvariablen**  
+
+- XBee ZigBee Device: `Erreichbar` und `Signalstärke`. Die Versorgungsspannung wird jetzt mit jeder Abfrage gelesen.  
+- XBee ZigBee Splitter: `Gerätetyp`, `Netzwerkadresse` und `Adresse des Parent`.  
+
 **Geändertes Verhalten**  
 
 - Gateway: Neue Statuscodes, wenn der Coordinator nicht antwortet oder dessen API-Modus nicht zur Einstellung passt.  
@@ -186,6 +191,7 @@ Bildet die analogen und digitalen IO-Pins eines XBee als Statusvariablen ab und 
 - Gateway: Empfangene Daten werden in einem eigenen Thread an die Splitter weitergereicht. Eine angebundene Instanz, die gerade selbst sendet (z. B. eine Register Variable), hält den Empfang nicht mehr auf.  
 - Splitter: Empfangene Broadcast-Pakete werden an die angebundenen Instanzen weitergereicht.  
 - Splitter: Schlägt die Übertragung eines Datenblocks fehl, werden die folgenden Blöcke nicht mehr gesendet.  
+- Device: `XBEE_RequestState` fragt zusätzlich Signalstärke und Versorgungsspannung ab. Ohne konfigurierten Ein- oder Ausgang meldet die Funktion keinen Fehler mehr.  
 - Device: `XBEE_WriteBoolean` schaltet nur noch Pins, die als Ausgang konfiguriert sind.  
 - Device: Wird die Konfiguration eines Pins mit `XBEE_WriteParameterHex` geändert, werden die Statusvariablen sofort angepasst.  
 - Statusvariablen nutzen Darstellungen statt Profile. Vorhandene Statusvariablen werden nicht mehr gelöscht.  
@@ -218,10 +224,6 @@ Bildet die analogen und digitalen IO-Pins eines XBee als Statusvariablen ab und 
 **Version 2.0:**  
 
 - Erstes öffentliches Release für IPS 4.1.  
-
-**Version 1.0:**  
-
-- Erstes öffentliches Release für IPS 3.1.  
 
 ### 3. Spenden
 

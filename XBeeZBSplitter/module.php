@@ -17,12 +17,15 @@ require_once __DIR__ . '/../libs/XBeeModule.php';
 
 eval('declare(strict_types=1);namespace XBeeZigBeeSplitter {?>' . file_get_contents(__DIR__ . '/../libs/helper/DebugHelper.php') . '}');
 
+use XBeeZigBee\Address;
 use XBeeZigBee\DeliveryStatus;
 use XBeeZigBee\GUID;
 use XBeeZigBee\Kind;
+use XBeeZigBee\Node;
 use XBeeZigBee\Property;
 use XBeeZigBee\Reply;
 use XBeeZigBee\Status;
+use XBeeZigBee\Variables;
 
 /**
  * XBeeZigBeeSplitter ist die Klasse für einen entfernten XBee (Router oder EndDevice).
@@ -54,6 +57,9 @@ class XBeeZigBeeSplitter extends IPSModuleStrict
         // Der Name steht JSON-kodiert im Datenpaket und darf den regulären Ausdruck nicht verändern.
         $this->SetReceiveDataFilter('.*"NodeName":"' . preg_quote(substr((string) json_encode($NodeName), 1, -1), '/') . '".*');
         $this->SetSummary($NodeName);
+        $this->RegisterVariableString(Variables::DeviceType, $this->Translate('Device type'), self::TextPresentation(), 1);
+        $this->RegisterVariableString(Variables::NetworkAddress, $this->Translate('Network address'), self::TextPresentation(), 2);
+        $this->RegisterVariableString(Variables::ParentAddress, $this->Translate('Parent address'), self::TextPresentation(), 3);
         $this->SetStatus(($NodeName == '') ? Status::NoNodeName : IS_ACTIVE);
     }
 
@@ -112,12 +118,34 @@ class XBeeZigBeeSplitter extends IPSModuleStrict
                 break;
             case Kind::NodeInfo:
                 $this->SendDebug('Node info', 'Type ' . $Data['DeviceType'] . ', parent ' . $Data['Parent'], 0);
+                // Ein Node, der nur über seine Adresse bekannt ist, hat noch keinen Typ (-1).
+                if (isset(Node::TypeNames[$Data['DeviceType']])) {
+                    $this->SetValue(Variables::DeviceType, $this->Translate(Node::TypeNames[$Data['DeviceType']]));
+                }
+                $this->SetValue(Variables::ParentAddress, self::FormatAddress((string) $Data['Parent']));
+                if (isset($Data['Addr16'])) {
+                    $this->SetValue(Variables::NetworkAddress, self::FormatAddress((string) $Data['Addr16']));
+                }
                 break;
         }
         return '';
     }
 
     //################# PRIVATE
+
+    /**
+     * Liefert eine 16-Bit-Adresse (hex) für die Anzeige; „unbekannt“ (FFFE) ergibt einen leeren Text.
+     */
+    private static function FormatAddress(string $Hex): string
+    {
+        return (strtolower($Hex) === bin2hex(Address::Unknown16)) ? '' : strtoupper($Hex);
+    }
+
+    /** Darstellung eines Textes. */
+    private static function TextPresentation(): array
+    {
+        return ['PRESENTATION' => VARIABLE_PRESENTATION_VALUE_PRESENTATION];
+    }
 
     /**
      * Prüft, ob gesendet werden kann.

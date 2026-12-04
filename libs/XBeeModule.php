@@ -102,6 +102,16 @@ class Variables
 {
     public const ModemStatus = 'ModemStatus';
     public const Supply = 'VSS';
+    /** Device: Node hat auf die letzte Abfrage geantwortet. */
+    public const Reachable = 'Reachable';
+    /** Device: Empfangspegel des letzten Hops in dBm. */
+    public const SignalStrength = 'RSSI';
+    /** Splitter: Typ des Node als Text (Coordinator, Router, EndDevice), leer solange unbekannt. */
+    public const DeviceType = 'DeviceType';
+    /** Splitter: 16-Bit-Adresse des Parent, leer ohne Parent. */
+    public const ParentAddress = 'ParentAddress';
+    /** Splitter: 16-Bit-Adresse des Node. */
+    public const NetworkAddress = 'NetworkAddress';
 }
 
 /**
@@ -124,6 +134,10 @@ class AtCommands
 {
     /** IO-Sample anfordern. */
     public const Sample = 'IS';
+    /** Empfangspegel des letzten Hops in -dBm. */
+    public const SignalStrength = 'DB';
+    /** Versorgungsspannung, Rohwert wie im IO-Sample. */
+    public const SupplyVoltage = '%V';
     /** API-Modus. */
     public const ApiMode = 'AP';
     /** Node Identifier. */
@@ -147,7 +161,7 @@ class AtCommands
         'D0', 'D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'P0', 'P1', 'P2', 'IS',
         'ID', 'II', 'SC', 'SD', 'ZS', 'NJ', 'JN', 'OP', 'OI', 'CH', 'NC', 'SH', 'SL', 'MY', 'MP', 'DH', 'DL', 'NI', 'NH', 'BH', 'AR', 'DD',
         'NT', 'NO', 'NP', 'CR', 'SE', 'DE', 'CI', 'PL', 'PM', 'PP', 'EE', 'EO', 'KY', 'NK', 'BD', 'NB', 'SB', 'RO', 'AP', 'AO',
-        'CT', 'GT', 'CC', 'SM', 'ST', 'SP', 'SN', 'SO', 'PO', 'PR', 'LT', 'RP', 'DO', 'IR', 'IC', 'V+', 'VR', 'HV', 'AI', 'DB', '%V'
+        'CT', 'GT', 'CC', 'SM', 'ST', 'SP', 'SN', 'SO', 'PO', 'PR', 'LT', 'RP', 'DO', 'IR', 'IC', 'V+', 'VR', 'HV', 'AI', 'DB', '%V', 'TP'
     ];
 }
 

@@ -120,24 +120,33 @@ Wird ein Pin deaktiviert, bleibt seine Statusvariable erhalten, lässt sich aber
 
 ## 5. Statusvariablen
 
-Es werden nur Statusvariablen für Pins angelegt, die im XBee als Ein- oder Ausgang konfiguriert sind oder in einem IO-Sample enthalten sind. Der Name entspricht dem Ident.  
+Es werden nur Statusvariablen für Pins angelegt, die im XBee als Ein- oder Ausgang konfiguriert sind oder in einem IO-Sample enthalten sind. Der Name der Pin-Variablen entspricht dem Ident.  
+`Erreichbar` und `Signalstärke` sind immer vorhanden und werden mit jeder Abfrage (`XBEE_RequestState` bzw. das eingestellte Intervall) aktualisiert.  
 
 | Ident                  | Typ     | Beschreibung                                                                 |
 | :--------------------- | :------ | :--------------------------------------------------------------------------- |
 | `D0`–`D7`, `P0`–`P2`   | boolean | Zustand des digitalen Ein- oder Ausgangs; Ausgänge sind bedienbar            |
 | `D8`, `D9`, `P3`, `P4` | boolean | Zustand des digitalen Eingangs, nur wenn er in einem IO-Sample enthalten ist |
 | `AD0`–`AD3`            | integer | Spannung am Analogeingang in mV (0 bis 1200 mV)                              |
-| `VSS`                  | float   | Versorgungsspannung des XBee in V, nur wenn sie im IO-Sample enthalten ist   |
+| `VSS`                  | float   | Versorgungsspannung des XBee in V; wird mit der ersten Abfrage angelegt      |
+| `Reachable`            | boolean | Erreichbar: Der XBee hat auf die letzte Abfrage geantwortet                  |
+| `RSSI`                 | integer | Signalstärke in dBm, mit der der XBee das letzte Paket empfangen hat         |
+
+Die Signalstärke gilt nur für die letzte Teilstrecke. Bei einem XBee, der über einen Router erreicht wird, ist das die Strecke zwischen Router und XBee, nicht die gesamte Verbindung zum Coordinator.
 
 ## 6. Visualisierung
 
 ### Kachel Visualisierung
 
-Digitale Ausgänge erscheinen als Schalter, digitale Eingänge und Analogwerte als Wertanzeige.  
+Digitale Ausgänge erscheinen als Schalter, digitale Eingänge mit `An` bzw. `Aus`, Analogwerte, Versorgungsspannung und Signalstärke als Wertanzeige. `Erreichbar` zeigt `Ja` (grün) oder `Nein` (rot).  
+
+![Kachel Visualisierung](imgs/tile_list.png)  
 
 ### WebFront Visualisierung
 
-Digitale Ausgänge erscheinen als Schalter, digitale Eingänge und Analogwerte als Wertanzeige.  
+Die Darstellung entspricht der Kachel Visualisierung.  
+
+![WebFront Visualisierung](imgs/webfront.png)  
 
 ## 7. PHP-Befehlsreferenz
 
@@ -147,8 +156,9 @@ Alle Befehle geben im Fehlerfall eine Fehlermeldung aus und liefern `false`, z. 
 bool XBEE_RequestState(integer $InstanzID);
 ```
 
-Fragt die Zustände aller Ein- und Ausgänge ab und führt die Statusvariablen nach.  
-Ist im XBee kein Pin als Ein- oder Ausgang konfiguriert, meldet der XBee einen Fehler.  
+Fragt Signalstärke, Versorgungsspannung und die Zustände aller Ein- und Ausgänge ab und führt die Statusvariablen nach.  
+Antwortet der XBee nicht, wird `Erreichbar` auf `Nein` gesetzt und es folgen keine weiteren Anfragen.  
+Ist im XBee kein Pin als Ein- oder Ausgang konfiguriert, werden nur Erreichbarkeit, Signalstärke und Versorgungsspannung abgefragt.  
 
 ```php
 XBEE_RequestState(12345);

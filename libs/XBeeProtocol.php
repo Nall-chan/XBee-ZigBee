@@ -651,6 +651,12 @@ class Node
     public const Coordinator = 0;
     public const Router = 1;
     public const EndDevice = 2;
+    /** Englische Bezeichnungen der Typen, Schlüssel für die Übersetzung. */
+    public const TypeNames = [
+        self::Coordinator => 'Coordinator',
+        self::Router      => 'Router',
+        self::EndDevice   => 'End device'
+    ];
 
     public string $Addr64;
     public string $Addr16;

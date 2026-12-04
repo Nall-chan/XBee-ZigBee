@@ -3,6 +3,12 @@
         "de": {
             "XBee ZigBee Splitter": "XBee ZigBee Splitter",
             "Node Identifier (NI)": "Node Identifier (NI)",
+            "Device type": "Gerätetyp",
+            "Network address": "Netzwerkadresse",
+            "Parent address": "Adresse des Parent",
+            "Coordinator": "Coordinator",
+            "Router": "Router",
+            "End device": "EndDevice",
             "Node Identifier is empty.": "Node Identifier darf nicht leer sein.",
             "No response from gateway.": "Keine Antwort vom Gateway.",
             "Transmission failed: %s": "Übertragung fehlgeschlagen: %s",

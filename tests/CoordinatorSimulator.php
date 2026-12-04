@@ -49,7 +49,9 @@ class SimulatedNode
             'NI' => $Name,
             'SH' => substr($Addr64, 0, 4),
             'SL' => substr($Addr64, 4, 4),
-            'MY' => $Addr16
+            'MY' => $Addr16,
+            'DB' => "\x28",
+            '%V' => "\x0A\xD0"
         ];
     }
 

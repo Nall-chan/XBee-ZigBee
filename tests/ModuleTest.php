@@ -9,6 +9,7 @@ include_once __DIR__ . '/../libs/XBeeModule.php';
 use PHPUnit\Framework\TestCase;
 use XBeeZigBee\GUID;
 use XBeeZigBee\ModemStatus;
+use XBeeZigBee\Node;
 use XBeeZigBee\Property;
 use XBeeZigBee\Status;
 use XBeeZigBee\Tests\CoordinatorSimulator;
@@ -165,6 +166,82 @@ class ModuleTest extends TestCase
             }
         }
         $this->assertTrue(true);
+    }
+
+    public function testDeviceRequestStateReadsSignalAndSupply(): void
+    {
+        $this->Node->Parameters['D1'] = "\x03";
+        $Splitter = $this->CreateChild(GUID::Splitter, $this->Gateway, [Property::NodeName => self::NodeName]);
+        $Device = $this->CreateChild(GUID::Device, $Splitter);
+        $this->assertTrue($this->Intf($Device)->RequestState());
+        $this->assertTrue(GetValue(IPS_GetObjectIDByIdent(Variables::Reachable, $Device)));
+        $this->assertSame(-40, GetValue(IPS_GetObjectIDByIdent(Variables::SignalStrength, $Device)));
+        // 0x0AD0 = 2768 → 2768 × 1200 / 1023 mV
+        $this->assertEqualsWithDelta(3.247, GetValue(IPS_GetObjectIDByIdent(Variables::Supply, $Device)), 0.001);
+    }
+
+    public function testDeviceWithoutSupplyCommandStillReadsPins(): void
+    {
+        $this->Node->Parameters['D1'] = "\x03";
+        unset($this->Node->Parameters['%V']);
+        $Splitter = $this->CreateChild(GUID::Splitter, $this->Gateway, [Property::NodeName => self::NodeName]);
+        $Device = $this->CreateChild(GUID::Device, $Splitter);
+        // Die Zusatzabfrage schlägt fehl, ohne Ausgabe und ohne Variable.
+        $this->assertTrue($this->Intf($Device)->RequestState());
+        $this->assertFalse(@IPS_GetObjectIDByIdent(Variables::Supply, $Device));
+    }
+
+    public function testDeviceWithoutSampledPinsSkipsSample(): void
+    {
+        // Alle Pins deaktiviert: IS würde mit einem Fehler beantwortet und wird nicht gesendet.
+        $Splitter = $this->CreateChild(GUID::Splitter, $this->Gateway, [Property::NodeName => self::NodeName]);
+        $Device = $this->CreateChild(GUID::Device, $Splitter);
+        $this->assertTrue($this->Intf($Device)->RequestState());
+        $Commands = array_map(fn ($Frame) => substr($Frame->Data, 12, 2), array_filter($this->Simulator->Requests, fn ($Frame) => $Frame->Type == 0x17));
+        $this->assertNotContains('IS', $Commands);
+        $this->assertContains('DB', $Commands);
+        $this->assertTrue(GetValue(IPS_GetObjectIDByIdent(Variables::Reachable, $Device)));
+    }
+
+    public function testDeviceUnreachableNode(): void
+    {
+        $this->Node->Parameters['D1'] = "\x03";
+        $Splitter = $this->CreateChild(GUID::Splitter, $this->Gateway, [Property::NodeName => self::NodeName]);
+        $Device = $this->CreateChild(GUID::Device, $Splitter);
+        $Intf = $this->Intf($Device);
+        $this->assertTrue($Intf->RequestState());
+        $this->Node->Online = false;
+        $Before = count($this->Simulator->Requests);
+        $this->expectOutputString(sprintf($Intf->Translate('Command %s failed: %s'), 'DB', $Intf->Translate('Transmission failure')) . PHP_EOL);
+        $this->assertFalse($Intf->RequestState());
+        $this->assertFalse(GetValue(IPS_GetObjectIDByIdent(Variables::Reachable, $Device)));
+        // Nach dem ersten Fehler folgt keine weitere Anfrage.
+        $this->assertCount($Before + 1, $this->Simulator->Requests);
+    }
+
+    public function testSplitterShowsNodeInfo(): void
+    {
+        $Splitter = $this->CreateChild(GUID::Splitter, $this->Gateway, [Property::NodeName => self::NodeName]);
+        $this->Intf($this->Gateway)->NodeDiscovery();
+        // Solange das Gateway den Typ nicht gemeldet hat, bleibt der Text leer.
+        $Other = $this->CreateChild(GUID::Splitter, $this->Gateway, [Property::NodeName => 'UNKNOWN']);
+        $this->assertSame('', GetValue(IPS_GetObjectIDByIdent(Variables::DeviceType, $Other)));
+        $this->assertSame($this->Intf($Splitter)->Translate('Router'), GetValue(IPS_GetObjectIDByIdent(Variables::DeviceType, $Splitter)));
+        $this->assertSame('1234', GetValue(IPS_GetObjectIDByIdent(Variables::NetworkAddress, $Splitter)));
+        // Ein Router hat keinen Parent.
+        $this->assertSame('', GetValue(IPS_GetObjectIDByIdent(Variables::ParentAddress, $Splitter)));
+    }
+
+    public function testNewVariableNamesAreTranslated(): void
+    {
+        $Device = json_decode(file_get_contents(__DIR__ . '/../XBeeZBDevice/locale.json'), true)['translations']['de'];
+        foreach (['Reachable', 'Yes', 'No', 'Signal strength', 'Supply voltage'] as $Text) {
+            $this->assertArrayHasKey($Text, $Device);
+        }
+        $Splitter = json_decode(file_get_contents(__DIR__ . '/../XBeeZBSplitter/locale.json'), true)['translations']['de'];
+        foreach (array_merge(['Device type', 'Network address', 'Parent address'], array_values(Node::TypeNames)) as $Text) {
+            $this->assertArrayHasKey($Text, $Splitter);
+        }
     }
 
     public function testDeviceRejectsWriteToInput(): void

@@ -91,9 +91,13 @@ Mit dem Button `Node Discovery` lässt sich die Suche von Hand starten. Die gefu
 
 Die Instanz zeigt den Modem-Status als Text. Für die Visualisierung ist das Gateway in der Regel nicht von Bedeutung.  
 
+![Kachel Visualisierung](imgs/tile_list.png)  
+
 ### WebFront Visualisierung
 
-Der Modem-Status wird als Text angezeigt.  
+Der Modem-Status wird als Text angezeigt. Das Symbol der Variable zeigt das WebFront nicht an.  
+
+![WebFront Visualisierung](imgs/webfront.png)  
 
 ## 7. PHP-Befehlsreferenz
 

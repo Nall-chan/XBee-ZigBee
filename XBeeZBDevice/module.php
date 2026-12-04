@@ -57,6 +57,8 @@ class XBeeZigBeeDevice extends IPSModuleStrict
         $this->SetTimerInterval(Timer::RequestPinState, max($this->ReadPropertyInteger(Property::Interval), 0) * 1000);
         $PinModes = $this->GetPinModes();
         $this->MaintainPinVariables($PinModes, false);
+        $this->RegisterVariableBoolean(Variables::Reachable, $this->Translate('Reachable'), $this->ReachablePresentation(), 100);
+        $this->RegisterVariableInteger(Variables::SignalStrength, $this->Translate('Signal strength'), self::SignalPresentation(), 101);
 
         if (IPS_GetKernelRunlevel() != KR_READY) {
             return;
@@ -79,12 +81,34 @@ class XBeeZigBeeDevice extends IPSModuleStrict
 
     /**
      * IPS-Instanzfunktion XBEE_RequestState.
-     * Fordert den aktuellen Zustand der IO-Pins an.
+     * Fragt Erreichbarkeit, Signalstärke und Versorgungsspannung ab und fordert den aktuellen Zustand der IO-Pins an.
      *
      * @return bool true bei Erfolg, false im Fehlerfall.
      */
     public function RequestState(): bool
     {
+        // Die Signalstärke kennt jeder XBee; bleibt die Antwort aus, ist der Node nicht erreichbar.
+        $Signal = $this->SendAtCommand(AtCommands::SignalStrength);
+        $this->SetValue(Variables::Reachable, $Signal !== null);
+        if ($Signal === null) {
+            // Nach dem ersten Fehler folgen keine weiteren Anfragen.
+            return false;
+        }
+        // 0 bedeutet: seit dem Start noch kein Paket empfangen.
+        if (($Signal !== '') && (ord($Signal[-1]) > 0)) {
+            $this->SetValue(Variables::SignalStrength, -ord($Signal[-1]));
+        }
+        // Optionale Zusatzabfrage, Fehler erscheinen nur im Debug.
+        $Supply = $this->SendAtCommand(AtCommands::SupplyVoltage, '', true);
+        if (($Supply !== null) && (strlen($Supply) == 2)) {
+            $this->SetSupply(unpack('n', $Supply)[1]);
+        }
+        // Ohne Ein- oder Ausgang liefert der XBee kein Sample und beantwortet IS mit einem Fehler.
+        $PinModes = $this->GetPinModes();
+        $Sampled = [PinMode::Analog, PinMode::DigitalInput, PinMode::OutputLow, PinMode::OutputHigh];
+        if ((count($PinModes) > 0) && (count(array_intersect($PinModes, $Sampled)) == 0)) {
+            return true;
+        }
         $Value = $this->SendAtCommand(AtCommands::Sample);
         if ($Value === null) {
             return false;
@@ -340,12 +364,20 @@ class XBeeZigBeeDevice extends IPSModuleStrict
             $this->SetValue($Pin, (int) round(IOSample::ToMillivolt($Raw)));
         }
         if ($Sample['Supply'] !== null) {
-            if (!$this->VariableExists(Variables::Supply)) {
-                $this->RegisterVariableFloat(Variables::Supply, $this->Translate('Supply voltage'), self::SupplyPresentation());
-            }
-            $this->SetValue(Variables::Supply, round(IOSample::ToMillivolt($Sample['Supply']) / 1000, 3));
+            $this->SetSupply($Sample['Supply']);
         }
         return true;
+    }
+
+    /**
+     * Übernimmt die Versorgungsspannung (Rohwert aus IO-Sample oder %V) und legt die Variable bei Bedarf an.
+     */
+    private function SetSupply(int $Raw): void
+    {
+        if (!$this->VariableExists(Variables::Supply)) {
+            $this->RegisterVariableFloat(Variables::Supply, $this->Translate('Supply voltage'), self::SupplyPresentation());
+        }
+        $this->SetValue(Variables::Supply, round(IOSample::ToMillivolt($Raw) / 1000, 3));
     }
 
     /**
@@ -359,12 +391,22 @@ class XBeeZigBeeDevice extends IPSModuleStrict
     /**
      * Sendet ein AT-Kommando an den Node und gibt Fehler an den Aufrufer aus.
      *
+     * @param bool $Optional true: Fehler erscheinen nur im Debug (Zusatzabfrage, die nicht jeder XBee unterstützt).
+     *
      * @return ?string Wert der Antwort, null im Fehlerfall.
      */
-    private function SendAtCommand(string $Command, string $Value = ''): ?string
+    private function SendAtCommand(string $Command, string $Value = '', bool $Optional = false): ?string
     {
+        $Fail = function (string $Text) use ($Command, $Optional): void
+        {
+            if ($Optional) {
+                $this->SendDebug('Error ' . $Command, $Text, 0);
+            } else {
+                echo $Text . PHP_EOL;
+            }
+        };
         if (!$this->HasActiveParent()) {
-            echo $this->Translate('Instance has no active parent.') . PHP_EOL;
+            $Fail($this->Translate('Instance has no active parent.'));
             return null;
         }
         // Netzwerkschlüssel erscheinen nicht im Debug.
@@ -376,15 +418,15 @@ class XBeeZigBeeDevice extends IPSModuleStrict
             'Value'   => bin2hex($Value)
         ])));
         if ($Reply === null) {
-            echo $this->Translate('No response from parent.') . PHP_EOL;
+            $Fail($this->Translate('No response from parent.'));
             return null;
         }
         if (isset($Reply['Error'])) {
-            echo $Reply['Error'] . PHP_EOL;
+            $Fail($Reply['Error']);
             return null;
         }
         if ($Reply['Status'] != AtStatus::Ok) {
-            echo sprintf($this->Translate('Command %s failed: %s'), $Command, $this->Translate(AtStatus::ToString($Reply['Status']))) . PHP_EOL;
+            $Fail(sprintf($this->Translate('Command %s failed: %s'), $Command, $this->Translate(AtStatus::ToString($Reply['Status']))));
             return null;
         }
         $this->SendDebug('Response ' . $Command, $Secret ? '' : $Reply['Value'], 1);
@@ -407,6 +449,31 @@ class XBeeZigBeeDevice extends IPSModuleStrict
     private static function AnalogPresentation(): array
     {
         return ['PRESENTATION' => VARIABLE_PRESENTATION_VALUE_PRESENTATION, 'SUFFIX' => ' mV'];
+    }
+
+    /** Darstellung der Erreichbarkeit: Ja (grün) und Nein (rot). */
+    private function ReachablePresentation(): array
+    {
+        $Options = [];
+        foreach ([[false, 'No', 0xF55151], [true, 'Yes', 0x19D400]] as [$Value, $Caption, $Color]) {
+            $Options[] = [
+                'Value'              => $Value,
+                'Caption'            => $this->Translate($Caption),
+                'IconActive'         => false,
+                'IconValue'          => '',
+                'ColorActive'        => true,
+                'ColorValue'         => $Color,
+                'ContentColorActive' => false,
+                'ContentColorValue'  => -1
+            ];
+        }
+        return ['PRESENTATION' => VARIABLE_PRESENTATION_VALUE_PRESENTATION, 'OPTIONS' => json_encode($Options)];
+    }
+
+    /** Darstellung der Signalstärke (dBm). */
+    private static function SignalPresentation(): array
+    {
+        return ['PRESENTATION' => VARIABLE_PRESENTATION_VALUE_PRESENTATION, 'SUFFIX' => ' dBm'];
     }
 
     /** Darstellung der Versorgungsspannung (V). */
