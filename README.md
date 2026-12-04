@@ -175,7 +175,7 @@ Bildet die analogen und digitalen IO-Pins eines XBee als Statusvariablen ab und 
 
 **Neue Funktionen und Aktionen**  
 
-- XBee ZigBee Device: `XBEE_ReadParameterHex` und `XBEE_WriteParameterHex`.  
+- XBee ZigBee Device: `XBEE_ReadParameterHex` und `XBEE_WriteParameterHex`. Die Kommandos `WR` (dauerhaft speichern) und `AC` (Änderungen anwenden) können ohne Wert gesendet werden.  
 
 **Geändertes Verhalten**  
 

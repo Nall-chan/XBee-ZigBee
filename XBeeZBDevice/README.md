@@ -206,12 +206,15 @@ Schreibt einen Parameter in den XBee.
 Wird die Funktion eines Pins geschrieben (`D0`–`D7`, `P0`–`P2`), passt die Instanz die Statusvariablen sofort an.  
 
 > [!IMPORTANT]
-> Der XBee übernimmt die Werte sofort, speichert sie aber nicht dauerhaft. Nach einem Neustart des XBee gelten wieder die zuletzt in XCTU gespeicherten Werte.
+> Der XBee übernimmt die Werte sofort, speichert sie aber nicht dauerhaft. Nach einem Neustart des XBee gelten wieder die zuletzt gespeicherten Werte. Dauerhaft gespeichert werden die aktuellen Werte mit dem Kommando `WR`.
+
+Die Kommandos `WR` (alle Parameter dauerhaft im XBee speichern) und `AC` (Änderungen anwenden) haben keinen Wert, `$Value` bleibt dafür leer. `WR` nur nach einer Änderung aufrufen und nicht zyklisch, da der Speicher des XBee nur eine begrenzte Zahl von Schreibvorgängen verträgt.  
 
 ```php
 XBEE_WriteParameterHex(12345, 'IR', '2710');            // Sample-Intervall 10 Sekunden (0x2710 = 10000 ms)
 XBEE_WriteParameterHex(12345, 'D4', '04');              // D4 als digitaler Ausgang, ausgeschaltet
 XBEE_WriteParameterHex(12345, 'NI', bin2hex('MS35_5')); // Node Identifier setzen
+XBEE_WriteParameterHex(12345, 'WR', '');                // Aktuelle Werte dauerhaft im XBee speichern
 ```
 
 ---

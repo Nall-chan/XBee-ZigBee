@@ -124,6 +124,22 @@ class ModuleTest extends TestCase
         $this->assertSame("\x27\x10", $Intf->ReadParameter('IR'));
     }
 
+    public function testCommandsWithoutValue(): void
+    {
+        $Splitter = $this->CreateChild(GUID::Splitter, $this->Gateway, [Property::NodeName => self::NodeName]);
+        $Remote = $this->Intf($this->CreateChild(GUID::Device, $Splitter));
+        $Local = $this->Intf($this->CreateChild(GUID::Device, $this->Gateway));
+        $this->assertTrue($Remote->WriteParameterHex('WR', ''));
+        $this->assertTrue($Remote->WriteParameterHex('AC', ''));
+        $this->assertSame(['WR', 'AC'], $this->Node->Executed);
+        $this->assertTrue($Local->WriteParameterHex('WR', ''));
+        $this->assertSame(['WR'], $this->Simulator->Local->Executed);
+        // Ein Wert wird nicht gesendet, sondern abgelehnt.
+        $this->expectOutputString(sprintf($Local->Translate('Command %s does not take a value.'), 'WR') . PHP_EOL);
+        $this->assertFalse($Local->WriteParameterHex('WR', '01'));
+        $this->assertSame(['WR'], $this->Simulator->Local->Executed);
+    }
+
     public function testWriteParameterHexRejectsInvalidValue(): void
     {
         $Splitter = $this->CreateChild(GUID::Splitter, $this->Gateway, [Property::NodeName => self::NodeName]);

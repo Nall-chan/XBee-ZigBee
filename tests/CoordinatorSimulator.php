@@ -34,6 +34,8 @@ class SimulatedNode
     public ?int $Supply = null;
     /** @var string[] Per Transmit Request empfangene Nutzdaten. */
     public array $Received = [];
+    /** @var string[] Ausgeführte Kommandos ohne Wert (WR, AC). */
+    public array $Executed = [];
     /** @var bool false = Node antwortet nicht (ausgeschaltet oder außer Reichweite). */
     public bool $Online = true;
 
@@ -219,6 +221,10 @@ class CoordinatorSimulator
         if ($Command == 'IS') {
             $Sample = $Node->Sample();
             return ($Sample === null) ? [AtStatus::Error, ''] : [AtStatus::Ok, $Sample];
+        }
+        if (in_array($Command, ['WR', 'AC'])) {
+            $Node->Executed[] = $Command;
+            return [($Value === '') ? AtStatus::Ok : AtStatus::InvalidParameter, ''];
         }
         if ($Value !== '') {
             $Node->Parameters[$Command] = $Value;

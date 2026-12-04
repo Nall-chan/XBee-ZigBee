@@ -152,15 +152,22 @@ class XBeeZigBeeDevice extends IPSModuleStrict
 
     /**
      * IPS-Instanzfunktion XBEE_WriteParameterHex.
-     * Schreibt einen Parameter in den Node.
+     * Schreibt einen Parameter in den Node oder führt ein Kommando ohne Wert aus (WR, AC).
      *
      * @param string $Parameter AT-Kommando des Parameters.
-     * @param string $Value     Wert hex-kodiert, z. B. '2710'.
+     * @param string $Value     Wert hex-kodiert, z. B. '2710'. Leer bei WR und AC.
      *
      * @return bool true bei Erfolg, false im Fehlerfall.
      */
     public function WriteParameterHex(string $Parameter, string $Value): bool
     {
+        if (in_array($Parameter, AtCommands::Executable)) {
+            if ($Value !== '') {
+                echo sprintf($this->Translate('Command %s does not take a value.'), $Parameter) . PHP_EOL;
+                return false;
+            }
+            return $this->SendAtCommand($Parameter) !== null;
+        }
         if ($Value === '') {
             echo $this->Translate('Value is empty.') . PHP_EOL;
             return false;

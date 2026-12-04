@@ -127,6 +127,9 @@ class AtCommands
     /** Kommandos, deren Wert nicht im Debug erscheinen darf (Netzwerkschlüssel). */
     public const Secret = ['KY', 'NK'];
 
+    /** Kommandos ohne Wert: Parameter dauerhaft speichern (WR), Änderungen anwenden (AC). */
+    public const Executable = ['WR', 'AC'];
+
     public const Writable = [
         'D0', 'D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'P0', 'P1', 'P2',
         'ID', 'SC', 'SD', 'ZS', 'NJ', 'DH', 'DL', 'NI', 'NR', 'NH', 'BH', 'AR', 'DD', 'NT', 'NO', 'CR', 'SE', 'DE', 'CI',

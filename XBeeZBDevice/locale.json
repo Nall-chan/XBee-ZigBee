@@ -12,6 +12,7 @@
             "Unexpected response for pin %s.": "Unerwartete Antwort für Pin %s.",
             "Pin %s does not exist.": "Pin %s existiert nicht.",
             "Pin %s is not configured as output.": "Pin %s ist nicht als Ausgang konfiguriert.",
+            "Command %s does not take a value.": "Das Kommando %s erwartet keinen Wert.",
             "Value is empty.": "Der Wert ist leer.",
             "Unknown parameter: %s": "Unbekannter Parameter: %s",
             "Command %s failed: %s": "Kommando %s fehlgeschlagen: %s",
