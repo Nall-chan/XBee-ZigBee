@@ -380,6 +380,23 @@ class Request
 /**
  * Dekodiert die Daten empfangener Frames in Arrays.
  */
+/**
+ * Kennungen der Digi-eigenen Daten in einem Explicit Receive Indicator (0x91).
+ */
+class Explicit
+{
+    /** Profil der Digi-Anwendungen. */
+    public const DigiProfile = 0xC105;
+    /** Endpunkt für Daten der seriellen Schnittstelle und IO-Samples. */
+    public const DataEndpoint = 0xE8;
+    /** Cluster: Daten der seriellen Schnittstelle (entspricht Frame 0x90). */
+    public const ClusterData = 0x0011;
+    /** Cluster: IO-Sample (entspricht Frame 0x92). */
+    public const ClusterIOSample = 0x0092;
+    /** Cluster: Node meldet sich (entspricht Frame 0x95). */
+    public const ClusterNodeIdentification = 0x0095;
+}
+
 class Response
 {
     /**
@@ -455,6 +472,26 @@ class Response
             'Addr16'  => substr($Frame->Data, 8, 2),
             'Options' => ord($Frame->Data[10]),
             'Payload' => substr($Frame->Data, 11)
+        ];
+    }
+
+    /**
+     * Explicit Receive Indicator (0x91): Der XBee liefert Empfangsdaten in dieser Form, wenn AO nicht 0 ist.
+     *
+     * @return array{Addr64: string, Addr16: string, SourceEndpoint: int, DestinationEndpoint: int, Cluster: int, Profile: int, Options: int, Payload: string}
+     */
+    public static function ExplicitReceive(Frame $Frame): array
+    {
+        self::Need($Frame, 17, FrameType::ExplicitReceivePacket);
+        return [
+            'Addr64'              => substr($Frame->Data, 0, 8),
+            'Addr16'              => substr($Frame->Data, 8, 2),
+            'SourceEndpoint'      => ord($Frame->Data[10]),
+            'DestinationEndpoint' => ord($Frame->Data[11]),
+            'Cluster'             => unpack('n', substr($Frame->Data, 12, 2))[1],
+            'Profile'             => unpack('n', substr($Frame->Data, 14, 2))[1],
+            'Options'             => ord($Frame->Data[16]),
+            'Payload'             => substr($Frame->Data, 17)
         ];
     }
 

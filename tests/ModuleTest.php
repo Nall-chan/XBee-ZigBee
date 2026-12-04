@@ -22,6 +22,7 @@ class ModuleTest extends TestCase
 {
     private const TestIO = '{3F9A6D27-8B14-4C05-B7E2-91D0A6C4E5F3}';
     private const TestGateway = '{FE09A822-8D2E-4192-8230-81D0E45DBF71}';
+    private const TestConfigurator = '{8A3968DC-BE8B-4AE7-B1F4-DC18CA006A54}';
     private const NodeName = 'NODE/1';
     private const ModuleDirs = ['XBeeZBGateway', 'XBeeZBSplitter', 'XBeeZBDevice', 'XBeeZBConfigurator'];
 
@@ -199,6 +200,82 @@ class ModuleTest extends TestCase
         $this->assertNotNull($Other);
     }
 
+    public function testExplicitReceiveFramesAreProcessed(): void
+    {
+        // Mit AO = 1 liefert der Coordinator Empfangsdaten als Frame 0x91.
+        $this->Simulator->Explicit = true;
+        $this->Node->Parameters['D1'] = "\x03";
+        $this->Node->DigitalInputs['D1'] = true;
+        $Splitter = $this->CreateChild(GUID::Splitter, $this->Gateway, [Property::NodeName => self::NodeName]);
+        $Device = $this->CreateChild(GUID::Device, $Splitter);
+        $this->Node->DigitalInputs['D1'] = false;
+        $this->Intf($this->IO)->Push($this->Simulator->IOSample($this->Node));
+        $this->assertFalse(GetValue(IPS_GetObjectIDByIdent('D1', $Device)));
+        $this->Node->DigitalInputs['D1'] = true;
+        $this->Intf($this->IO)->Push($this->Simulator->IOSample($this->Node));
+        $this->assertTrue(GetValue(IPS_GetObjectIDByIdent('D1', $Device)));
+
+        // Ein XBee meldet sich beim Beitritt selbst.
+        $New = new SimulatedNode("\x00\x13\xA2\x00\x40\x7D\x33\x33", "\x9A\xBC", 'NEW', XBeeZigBee\Node::EndDevice, "\x12\x34");
+        $this->Intf($this->IO)->Push($this->Simulator->NodeIdentification($New));
+        $Found = $this->Intf($this->Gateway)->NodeList->GetByName('NEW');
+        $this->assertNotNull($Found);
+        $this->assertSame($New->Addr64, $Found->Addr64);
+        $this->assertSame(XBeeZigBee\Node::EndDevice, $Found->DeviceType);
+
+        // Serielle Daten und fremde Frames (anderes Profil, z. B. ZDO) lösen keinen Fehler aus.
+        $this->Intf($this->IO)->Push($this->Simulator->ReceivePacket($this->Node, 'Hello'));
+        $this->Intf($this->IO)->Push($this->Simulator->ExplicitFrame($this->Node, 0x0013, 0x02, "\x01\x02", 0x0000, 0x00));
+        $this->assertSame(IS_ACTIVE, IPS_GetInstance($this->Gateway)['InstanceStatus']);
+    }
+
+    public function testUnknownSenderIsAddedAndAskedForItsName(): void
+    {
+        // Ein XBee, der auf das Node Discovery nicht geantwortet hat (z. B. geschlafen), sendet Daten.
+        $Sleepy = $this->Simulator->AddNode(new SimulatedNode("\x00\x13\xA2\x00\x40\x7D\x55\x55", "\x77\x88", 'SLEEPY', XBeeZigBee\Node::EndDevice, "\x00\x00"));
+        $Configurator = $this->CreateChild(self::TestConfigurator, $this->Gateway);
+        XBeeTestConfigurator::$FormUpdates = [];
+        $Requests = count($this->Simulator->Requests);
+        $this->assertNull($this->Intf($this->Gateway)->NodeList->GetByName('SLEEPY'));
+
+        $this->Intf($this->IO)->Push($this->Simulator->ReceivePacket($Sleepy, 'Hello'));
+
+        // Das Gateway fragt den Namen per Remote-AT ab und danach Typ und Parent per Node Discovery nach diesem Namen.
+        $Sent = array_slice($this->Simulator->Requests, $Requests);
+        $this->assertSame([XBeeZigBee\FrameType::RemoteAtCommand, XBeeZigBee\FrameType::AtCommand], array_map(fn ($Frame) => $Frame->Type, $Sent));
+        $this->assertSame('NI', substr($Sent[0]->Data, 12, 2));
+        $this->assertSame('NDSLEEPY', substr($Sent[1]->Data, 1));
+        $Found = $this->Intf($this->Gateway)->NodeList->GetByName('SLEEPY');
+        $this->assertNotNull($Found);
+        $this->assertSame($Sleepy->Addr64, $Found->Addr64);
+        $this->assertSame(XBeeZigBee\Node::EndDevice, $Found->DeviceType);
+        // Der Konfigurator erfährt davon: erst nur die Adresse, dann der Name, dann der Typ.
+        $this->assertCount(3, XBeeTestConfigurator::$FormUpdates);
+        $Last = json_decode(XBeeTestConfigurator::$FormUpdates[2][2], true);
+        $this->assertContains('SLEEPY', array_column($Last, 'NodeName'));
+
+        // Weitere Daten lösen keine neue Nachfrage aus.
+        $Requests = count($this->Simulator->Requests);
+        $this->Intf($this->IO)->Push($this->Simulator->ReceivePacket($Sleepy, 'Again'));
+        $this->assertCount($Requests, $this->Simulator->Requests);
+    }
+
+    public function testUnknownSenderWithoutAnswerStaysNameless(): void
+    {
+        // Der Absender ist dem Simulator nicht bekannt und beantwortet die Nachfrage nicht.
+        $Ghost = new SimulatedNode("\x00\x13\xA2\x00\x40\x7D\x66\x66", "\x99\xAA", 'GHOST');
+        $Configurator = $this->CreateChild(GUID::Configurator, $this->Gateway);
+        $Splitter = $this->CreateChild(GUID::Splitter, $this->Gateway, [Property::NodeName => '']);
+        $this->Intf($this->IO)->Push($this->Simulator->ReceivePacket($Ghost, 'Hello'));
+        $this->Intf($this->IO)->Push($this->Simulator->ReceivePacket($Ghost, 'Again'));
+        $Values = $this->ConfiguratorValues($Configurator);
+        $Row = $Values[array_search('0013A200407D6666', array_column($Values, 'address'))];
+        $this->assertSame('', $Row['NodeName']);
+        $this->assertArrayNotHasKey('create', $Row);
+        $this->assertSame(IS_ACTIVE, IPS_GetInstance($this->Gateway)['InstanceStatus']);
+        $this->assertSame(Status::NoNodeName, IPS_GetInstance($Splitter)['InstanceStatus']);
+    }
+
     public function testSplitterTransmitsInBlocksAndReceives(): void
     {
         $Splitter = $this->CreateChild(GUID::Splitter, $this->Gateway, [Property::NodeName => self::NodeName]);
@@ -206,6 +283,31 @@ class ModuleTest extends TestCase
         $this->Intf($Splitter)->ForwardData(json_encode(['DataID' => GUID::SerialTX, 'Buffer' => bin2hex($Payload)]));
         $this->assertSame([66, 66, 18], array_map('strlen', $this->Node->Received));
         $this->assertSame($Payload, implode('', $this->Node->Received));
+    }
+
+    public function testGatewaySendsBroadcast(): void
+    {
+        $Intf = $this->Intf($this->Gateway);
+        $this->assertTrue($Intf->SendBroadcastHex(bin2hex('Hello')));
+        $Transmits = array_values(array_filter($this->Simulator->Requests, fn ($Frame) => $Frame->Type == 0x10));
+        $this->assertCount(1, $Transmits);
+        // FrameID, 64-Bit-Broadcast, 16-Bit unbekannt, Radius 0, Options 0, Nutzdaten.
+        $this->assertSame('000000000000fffffffe0000' . bin2hex('Hello'), bin2hex(substr($Transmits[0]->Data, 1)));
+        $this->assertSame(['Hello'], $this->Node->Received);
+    }
+
+    public function testGatewayRejectsInvalidBroadcast(): void
+    {
+        $Intf = $this->Intf($this->Gateway);
+        $this->expectOutputString(
+            $Intf->Translate('Payload is not a valid hex string.') . PHP_EOL .
+            $Intf->Translate('Payload is not a valid hex string.') . PHP_EOL .
+            sprintf($Intf->Translate('Payload is too long (maximum %d bytes).'), 66) . PHP_EOL
+        );
+        $this->assertFalse($Intf->SendBroadcastHex(''));
+        $this->assertFalse($Intf->SendBroadcastHex('ABC'));
+        $this->assertFalse($Intf->SendBroadcastHex(str_repeat('00', 67)));
+        $this->assertCount(0, array_filter($this->Simulator->Requests, fn ($Frame) => $Frame->Type == 0x10));
     }
 
     public function testSplitterReportsFailedDelivery(): void
@@ -321,6 +423,48 @@ class ModuleTest extends TestCase
         // Fremde Instanzen werden erst gelesen, wenn der Kernel bereit ist.
         $Source = file_get_contents(__DIR__ . '/../XBeeZBConfigurator/module.php');
         $this->assertSame(3, substr_count($Source, 'IPS_GetKernelRunlevel() != KR_READY'));
+    }
+
+    public function testConfiguratorIsUpdatedWhenNodeListChanges(): void
+    {
+        $Gateway = json_decode(file_get_contents(__DIR__ . '/../XBeeZBConfigurator/module.json'), true);
+        $Test = json_decode(file_get_contents(__DIR__ . '/TestIO/XBeeTestConfigurator/module.json'), true);
+        foreach (['type', 'parentRequirements', 'childRequirements', 'implemented'] as $Key) {
+            $this->assertSame($Gateway[$Key], $Test[$Key], $Key);
+        }
+        $Configurator = $this->CreateChild(self::TestConfigurator, $this->Gateway);
+        // Ein Splitter am selben Gateway erhält die Liste nicht (kein Fehler durch fremde Daten).
+        $this->CreateChild(GUID::Splitter, $this->Gateway, [Property::NodeName => self::NodeName]);
+        XBeeTestConfigurator::$FormUpdates = [];
+
+        // Ein neuer XBee meldet sich beim Beitritt selbst: Die Liste im Formular wird ersetzt.
+        $New = new SimulatedNode("\x00\x13\xA2\x00\x40\x7D\x33\x33", "\x9A\xBC", 'NEW', XBeeZigBee\Node::EndDevice);
+        $this->Intf($this->IO)->Push($this->Simulator->NodeIdentification($New));
+        $this->assertCount(1, XBeeTestConfigurator::$FormUpdates);
+        [$Field, $Parameter, $Value] = XBeeTestConfigurator::$FormUpdates[0];
+        $this->assertSame(['Nodes', 'values'], [$Field, $Parameter]);
+        $this->assertSame(['', self::NodeName, self::NodeName, 'NEW', 'NEW'], array_column(json_decode($Value, true), 'NodeName'));
+
+        // Ein Node Discovery über den Button meldet nur bekannte XBee: keine weitere Aktualisierung.
+        $Requests = count($this->Simulator->Requests);
+        $this->Intf($Configurator)->RequestAction('NodeDiscovery', true);
+        $this->assertSame('ND', substr($this->Simulator->Requests[$Requests]->Data, 1, 2));
+        $this->assertCount(1, XBeeTestConfigurator::$FormUpdates);
+
+        // Ein XBee, den das Discovery neu findet, aktualisiert die Liste.
+        $this->Simulator->AddNode($New);
+        $this->Simulator->AddNode(new SimulatedNode("\x00\x13\xA2\x00\x40\x7D\x44\x44", "\x11\x22", 'FOUND'));
+        $this->Intf($Configurator)->RequestAction('NodeDiscovery', true);
+        $this->assertCount(2, XBeeTestConfigurator::$FormUpdates);
+        $this->assertContains('FOUND', array_column(json_decode(XBeeTestConfigurator::$FormUpdates[1][2], true), 'NodeName'));
+    }
+
+    public function testConfiguratorButtonReportsMissingGateway(): void
+    {
+        $Configurator = IPS_CreateInstance(GUID::Configurator);
+        IPS_ApplyChanges($Configurator);
+        $this->expectOutputString('The gateway is not connected. No XBee can be shown.' . PHP_EOL);
+        $this->Intf($Configurator)->RequestAction('NodeDiscovery', true);
     }
 
     public function testTestGatewayMatchesGateway(): void

@@ -110,6 +110,23 @@ Beispiel:
 XBEE_NodeDiscovery(12345);
 ```
 
+```php
+bool XBEE_SendBroadcastHex(integer $InstanzID, string $Payload);
+```
+
+Sendet Nutzdaten als Broadcast an die serielle Schnittstelle aller XBee im Netzwerk.
+`$Payload` enthält die Daten hex-kodiert (zwei Zeichen je Byte), höchstens 66 Bytes.
+Liefert `true`, wenn der Coordinator den Broadcast gesendet hat. Eine Bestätigung der Empfänger gibt es bei Broadcasts nicht; schlafende XBee erhalten sie erst nach dem Aufwachen über ihren Parent.
+Antworten der XBee treffen wie gewohnt bei den jeweiligen Splitter-Instanzen ein.
+ZigBee lässt nur wenige Broadcasts in kurzer Folge zu, die Funktion ist daher nicht für regelmäßigen Datenverkehr gedacht.
+
+Beispiel:
+
+```php
+// Sendet die Zeichen "Hallo" an alle XBee
+XBEE_SendBroadcastHex(12345, bin2hex('Hallo'));
+```
+
 ## 8. Aktionen
 
 **Grundsätzlich können alle bedienbaren Statusvariablen als Ziel einer [`Aktion`](https://www.symcon.de/service/dokumentation/konzepte/automationen/ablaufplaene/aktionen/) mit `Auf Wert schalten` angesteuert werden, so dass hier keine speziellen Aktionen benutzt werden müssen.**

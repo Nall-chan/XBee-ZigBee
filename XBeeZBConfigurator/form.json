@@ -38,8 +38,13 @@
             "values": []
         },
         {
+            "type": "Button",
+            "caption": "Node Discovery",
+            "onClick": "IPS_RequestAction($id, 'NodeDiscovery', true);"
+        },
+        {
             "type": "Label",
-            "caption": "A missing XBee appears after the next Node Discovery of the gateway. An XBee without Node Identifier (NI) cannot be created."
+            "caption": "Node Discovery searches the network for XBee, the list is updated as soon as the gateway finds a new one. An XBee without Node Identifier (NI) cannot be created."
         },
         {
             "type": "Label",

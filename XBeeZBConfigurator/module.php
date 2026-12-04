@@ -18,6 +18,7 @@ require_once __DIR__ . '/../libs/XBeeModule.php';
 eval('declare(strict_types=1);namespace XBeeZigBeeConfigurator {?>' . file_get_contents(__DIR__ . '/../libs/helper/DebugHelper.php') . '}');
 
 use XBeeZigBee\GUID;
+use XBeeZigBee\Kind;
 use XBeeZigBee\Node;
 use XBeeZigBee\Property;
 
@@ -31,6 +32,9 @@ class XBeeZigBeeConfigurator extends IPSModuleStrict
     /** Namen der Formularelemente. */
     private const FormNodes = 'Nodes';
     private const FormNoGateway = 'NoGateway';
+
+    /** Aktion des Buttons im Formular. */
+    private const ActionNodeDiscovery = 'NodeDiscovery';
 
     /** Texte je Typ eines XBee (Schlüssel für die Übersetzung). */
     private const TypeNames = [
@@ -70,6 +74,37 @@ class XBeeZigBeeConfigurator extends IPSModuleStrict
             return;
         }
         $this->UpdateSummary();
+    }
+
+    /**
+     * Interne Funktion des SDK. Der Button im Formular startet ein Node Discovery am Gateway.
+     */
+    public function RequestAction(string $Ident, mixed $Value): void
+    {
+        if ($Ident != self::ActionNodeDiscovery) {
+            return;
+        }
+        if (!$this->HasActiveParent()) {
+            echo $this->Translate('The gateway is not connected. No XBee can be shown.') . PHP_EOL;
+            return;
+        }
+        $Reply = json_decode($this->SendDataToParent(json_encode(['DataID' => GUID::ConfiguratorToGateway, 'Kind' => Kind::Discover])), true);
+        if (isset($Reply['Error'])) {
+            echo $Reply['Error'] . PHP_EOL;
+        }
+    }
+
+    /**
+     * Interne Funktion des SDK. Das Gateway meldet eine geänderte Node-Liste, das geöffnete Formular wird aktualisiert.
+     */
+    public function ReceiveData(string $JSONString): string
+    {
+        $Network = json_decode($JSONString, true);
+        if (is_array($Network) && isset($Network['Nodes']) && (IPS_GetKernelRunlevel() == KR_READY)) {
+            $this->SendDebug('Nodes changed', $JSONString, 0);
+            $this->UpdateFormField(self::FormNodes, 'values', json_encode($this->BuildValues($Network)));
+        }
+        return '';
     }
 
     /**

@@ -108,6 +108,8 @@ class CoordinatorSimulator
     public array $Nodes = [];
     /** @var Frame[] Alle empfangenen Anfragen. */
     public array $Requests = [];
+    /** @var bool true = Empfangsdaten als Explicit Receive Indicator 0x91 (AO = 1). */
+    public bool $Explicit = false;
     /** @var bool true = Anfragen werden gezählt, aber nicht beantwortet (Zeitüberschreitung). */
     public bool $Silent = false;
 
@@ -156,21 +158,38 @@ class CoordinatorSimulator
     /** Unaufgeforderter Frame: Nutzdaten von der seriellen Schnittstelle eines Node. */
     public function ReceivePacket(SimulatedNode $Node, string $Payload, int $Options = 0x01): string
     {
+        if ($this->Explicit) {
+            return $this->ExplicitFrame($Node, 0x0011, $Options, $Payload);
+        }
         return (new Frame(FrameType::ReceivePacket, $Node->Addr64 . $Node->Addr16 . chr($Options) . $Payload))->ToBytes($this->Escaped);
     }
 
     /** Unaufgeforderter Frame: IO-Sample eines Node (IR oder IC). */
     public function IOSample(SimulatedNode $Node): string
     {
+        if ($this->Explicit) {
+            return $this->ExplicitFrame($Node, 0x0092, 0x01, (string) $Node->Sample());
+        }
         return (new Frame(FrameType::IOSample, $Node->Addr64 . $Node->Addr16 . "\x01" . (string) $Node->Sample()))->ToBytes($this->Escaped);
     }
 
     /** Unaufgeforderter Frame: Node meldet sich (Beitritt, Taster). */
     public function NodeIdentification(SimulatedNode $Node, int $Event = 2): string
     {
-        $Data = $Node->Addr64 . $Node->Addr16 . "\x02" . $Node->Addr16 . $Node->Addr64 . $Node->Name() . "\x00"
+        $Info = $Node->Addr16 . $Node->Addr64 . $Node->Name() . "\x00"
             . $Node->Parent . chr($Node->DeviceType) . chr($Event) . "\xC1\x05\x10\x1E";
-        return (new Frame(FrameType::NodeIdentification, $Data))->ToBytes($this->Escaped);
+        if ($this->Explicit) {
+            // Annahme: Die Nutzdaten entsprechen dem Frame 0x95 ab der Adresse des gemeldeten Node.
+            return $this->ExplicitFrame($Node, 0x0095, 0x02, $Info);
+        }
+        return (new Frame(FrameType::NodeIdentification, $Node->Addr64 . $Node->Addr16 . "\x02" . $Info))->ToBytes($this->Escaped);
+    }
+
+    /** Unaufgeforderter Frame: Explicit Receive Indicator mit beliebigem Profil, Cluster und Endpunkt. */
+    public function ExplicitFrame(SimulatedNode $Node, int $Cluster, int $Options, string $Payload, int $Profile = 0xC105, int $Endpoint = 0xE8): string
+    {
+        $Data = $Node->Addr64 . $Node->Addr16 . chr($Endpoint) . chr($Endpoint) . pack('n', $Cluster) . pack('n', $Profile) . chr($Options) . $Payload;
+        return (new Frame(FrameType::ExplicitReceivePacket, $Data))->ToBytes($this->Escaped);
     }
 
     /**
@@ -186,7 +205,8 @@ class CoordinatorSimulator
                 if ($Command == 'ND') {
                     $Answers = [];
                     foreach ($this->Nodes as $Node) {
-                        if ($Node->Online) {
+                        // Mit einem Namen als Wert antwortet nur der Node mit diesem Node Identifier.
+                        if ($Node->Online && (($Value === '') || ($Value === $Node->Name()))) {
                             $Data = $Node->Addr16 . $Node->Addr64 . $Node->Name() . "\x00" . $Node->Parent . chr($Node->DeviceType) . "\x00\xC1\x05\x10\x1E";
                             $Answers[] = new Frame(FrameType::AtCommandResponse, chr($FrameID) . 'ND' . chr(AtStatus::Ok) . $Data);
                         }
@@ -206,6 +226,13 @@ class CoordinatorSimulator
                 [$Status, $Result] = $this->Execute($Node, $Command, substr($Frame->Data, 14));
                 return ($FrameID == 0) ? [] : [new Frame(FrameType::RemoteAtCommandResponse, chr($FrameID) . $Node->Addr64 . $Node->Addr16 . $Command . chr($Status) . $Result)];
             case FrameType::TransmitRequest:
+                if (substr($Frame->Data, 1, 8) === Address::Broadcast64) {
+                    // Ein Broadcast erreicht alle Nodes, der Status nennt keine 16-Bit-Adresse.
+                    foreach ($this->Nodes as $Node) {
+                        $Node->Received[] = substr($Frame->Data, 13);
+                    }
+                    return ($FrameID == 0) ? [] : [new Frame(FrameType::TransmitStatus, chr($FrameID) . Address::Unknown16 . "\x00" . chr(DeliveryStatus::Success) . "\x00")];
+                }
                 $Node = $this->Find(substr($Frame->Data, 1, 8));
                 if ($Node === null) {
                     return ($FrameID == 0) ? [] : [new Frame(FrameType::TransmitStatus, chr($FrameID) . Address::Failed16 . "\x00" . chr(DeliveryStatus::AddressNotFound) . "\x01")];

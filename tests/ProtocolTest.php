@@ -10,6 +10,7 @@ use PHPUnit\Framework\TestCase;
 use XBeeZigBee\Address;
 use XBeeZigBee\AtStatus;
 use XBeeZigBee\DeliveryStatus;
+use XBeeZigBee\Explicit;
 use XBeeZigBee\Frame;
 use XBeeZigBee\FrameParser;
 use XBeeZigBee\FrameType;
@@ -195,6 +196,22 @@ class ProtocolTest extends TestCase
         $this->assertSame("\x56\x14", $Data['Addr16']);
         $this->assertSame(1, $Data['Options']);
         $this->assertSame('TxData', $Data['Payload']);
+    }
+
+    public function testExplicitReceiveReference(): void
+    {
+        // Beispiel aus der Digi-Doku (Explicit Receive Indicator - 0x91).
+        $Data = Response::ExplicitReceive(self::Frame('7E 00 18 91 00 13 A2 00 87 65 43 21 87 BD E8 E8 00 11 C1 05 01 54 78 44 61 74 61 37'));
+        $this->assertSame("\x00\x13\xA2\x00\x87\x65\x43\x21", $Data['Addr64']);
+        $this->assertSame("\x87\xBD", $Data['Addr16']);
+        $this->assertSame(Explicit::DataEndpoint, $Data['SourceEndpoint']);
+        $this->assertSame(Explicit::DataEndpoint, $Data['DestinationEndpoint']);
+        $this->assertSame(Explicit::ClusterData, $Data['Cluster']);
+        $this->assertSame(Explicit::DigiProfile, $Data['Profile']);
+        $this->assertSame(1, $Data['Options']);
+        $this->assertSame('TxData', $Data['Payload']);
+        $this->expectException(ProtocolException::class);
+        Response::ExplicitReceive(new Frame(FrameType::ExplicitReceivePacket, str_repeat("\x00", 16)));
     }
 
     public function testIOSampleReference(): void

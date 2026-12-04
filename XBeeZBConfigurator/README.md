@@ -34,6 +34,7 @@ Zeigt die XBee im Netzwerk des Coordinators und legt die passenden Instanzen in 
 - Legt für jeden entfernten XBee einen [XBee ZigBee Splitter](../XBeeZBSplitter/README.md) und darunter ein [XBee ZigBee Device](../XBeeZBDevice/README.md) an.  
 - Legt für den XBee am Gateway (in der Regel der Coordinator) ein [XBee ZigBee Device](../XBeeZBDevice/README.md) direkt am Gateway an.  
 - Zeigt vorhandene Instanzen an, auch solche, deren XBee im Netzwerk nicht mehr gefunden wird.  
+- Startet über den Button `Node Discovery` die Suche nach XBee und aktualisiert die Liste, sobald das Gateway einen neuen XBee findet.  
 
 ## 2. Voraussetzungen
 
@@ -76,7 +77,10 @@ Jeder entfernte XBee erscheint als Zeile für den Splitter, darunter steht die Z
 | rot   | Die Instanz ist vorhanden, das Gateway kennt aber keinen XBee mit diesem Node Identifier                     |
 
 > [!IMPORTANT]
-> Angezeigt wird, was das Gateway seit dem Verbinden gefunden hat. Ein fehlender XBee erscheint nach dem nächsten Node Discovery des Gateways (im eingestellten Intervall oder über den Button `Node Discovery` im Gateway). Ein schlafendes EndDevice antwortet darauf unter Umständen nicht und wird dann rot angezeigt, obwohl es vorhanden ist.
+> Angezeigt wird, was das Gateway seit dem Verbinden gefunden hat. Ein schlafendes EndDevice antwortet auf das Node Discovery unter Umständen nicht und wird dann rot angezeigt, obwohl es vorhanden ist. Es erscheint, sobald es selbst Daten oder ein IO-Sample sendet: Das Gateway nimmt jeden Absender auf und fragt dessen Node Identifier ab.
+
+Fehlt ein XBee, startet der Button `Node Discovery` unter der Liste die Suche am Gateway. Die Antworten treffen innerhalb einiger Sekunden ein (Parameter `NT` des Coordinators, Standard 6 Sekunden). Findet das Gateway dabei oder im eingestellten Intervall einen neuen XBee, erscheint er ohne weiteres Zutun in der geöffneten Liste.  
+Bleibt ein XBee trotzdem aus, ist er nicht im Netzwerk dieses Coordinators angemeldet. Dann in XCTU die Einstellungen des XBee prüfen, siehe [Haupt-README](../README.md#zur-integration-von-geräten).  
 
 Ein XBee ohne Node Identifier erscheint mit dem Hinweis `Kein Node Identifier` und kann nicht angelegt werden, da Splitter und Device ihren XBee über den Node Identifier zuordnen. In diesem Fall den Parameter `NI` in XCTU eintragen.  
 

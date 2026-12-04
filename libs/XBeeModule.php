@@ -45,7 +45,7 @@ class GUID
     public const ParentToDevice = '{A245A1A6-2618-47B2-AF49-0EDCAB93CCD0}';
     /** Konfigurator an Gateway: Liste der bekannten Nodes abfragen. */
     public const ConfiguratorToGateway = '{A66E7B07-4A83-4D67-B7CF-550917DDC036}';
-    /** Gateway an Konfigurator: nur für die Verbindung nötig, es werden keine Daten gesendet. */
+    /** Gateway an Konfigurator: geänderte Liste der bekannten Nodes. */
     public const GatewayToConfigurator = '{DC11C884-2638-4C49-A195-7D29076F62A0}';
 }
 
@@ -59,6 +59,8 @@ class Kind
     public const NodeInfo = 'NodeInfo';
     public const Transmit = 'Transmit';
     public const AtCommand = 'AT';
+    /** Konfigurator an Gateway: Node Discovery starten. */
+    public const Discover = 'Discover';
 }
 
 /**
@@ -89,6 +91,8 @@ class Timer
 {
     public const NodeDiscovery = 'NodeDiscovery';
     public const RequestPinState = 'RequestPinState';
+    /** Einmaliger Timer und Aktion: reicht die Warteschlange des Gateways an die Splitter weiter. */
+    public const Forward = 'Forward';
 }
 
 /**
@@ -122,6 +126,8 @@ class AtCommands
     public const Sample = 'IS';
     /** API-Modus. */
     public const ApiMode = 'AP';
+    /** Node Identifier. */
+    public const NodeIdentifier = 'NI';
     /** Obere und untere Hälfte der 64-Bit-Adresse. */
     public const SerialNumber = ['SH', 'SL'];
     /** Kommandos, deren Wert nicht im Debug erscheinen darf (Netzwerkschlüssel). */
@@ -132,14 +138,14 @@ class AtCommands
 
     public const Writable = [
         'D0', 'D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'P0', 'P1', 'P2',
-        'ID', 'SC', 'SD', 'ZS', 'NJ', 'DH', 'DL', 'NI', 'NR', 'NH', 'BH', 'AR', 'DD', 'NT', 'NO', 'CR', 'SE', 'DE', 'CI',
+        'ID', 'II', 'SC', 'SD', 'ZS', 'NJ', 'DH', 'DL', 'NI', 'NR', 'NH', 'BH', 'AR', 'DD', 'NT', 'NO', 'CR', 'SE', 'DE', 'CI',
         'PL', 'PM', 'EE', 'EO', 'KY', 'NK', 'BD', 'NB', 'SB', 'RO', 'AP', 'AO', 'CT', 'GT', 'CC',
         'SM', 'ST', 'SP', 'SN', 'SO', 'PO', 'PR', 'LT', 'RP', 'DO', 'IR', 'IC', 'V+'
     ];
 
     public const Readable = [
         'D0', 'D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'P0', 'P1', 'P2', 'IS',
-        'ID', 'SC', 'SD', 'ZS', 'NJ', 'JN', 'OP', 'OI', 'CH', 'NC', 'SH', 'SL', 'MY', 'MP', 'DH', 'DL', 'NI', 'NH', 'BH', 'AR', 'DD',
+        'ID', 'II', 'SC', 'SD', 'ZS', 'NJ', 'JN', 'OP', 'OI', 'CH', 'NC', 'SH', 'SL', 'MY', 'MP', 'DH', 'DL', 'NI', 'NH', 'BH', 'AR', 'DD',
         'NT', 'NO', 'NP', 'CR', 'SE', 'DE', 'CI', 'PL', 'PM', 'PP', 'EE', 'EO', 'KY', 'NK', 'BD', 'NB', 'SB', 'RO', 'AP', 'AO',
         'CT', 'GT', 'CC', 'SM', 'ST', 'SP', 'SN', 'SO', 'PO', 'PR', 'LT', 'RP', 'DO', 'IR', 'IC', 'V+', 'VR', 'HV', 'AI', 'DB', '%V'
     ];
@@ -207,7 +213,7 @@ class Reply
                 'DeviceType' => $Node->DeviceType
             ];
         }
-        return json_encode(['Local' => strtoupper(bin2hex($Local)), 'Nodes' => $List]);
+        return json_encode(['DataID' => GUID::GatewayToConfigurator, 'Local' => strtoupper(bin2hex($Local)), 'Nodes' => $List]);
     }
 
     /**

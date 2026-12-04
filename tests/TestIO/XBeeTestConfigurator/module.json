@@ -1,0 +1,16 @@
+{
+    "id": "{8A3968DC-BE8B-4AE7-B1F4-DC18CA006A54}",
+    "name": "XBeeTestConfigurator",
+    "type": 4,
+    "vendor": "",
+    "aliases": [],
+    "parentRequirements": [
+        "{A66E7B07-4A83-4D67-B7CF-550917DDC036}"
+    ],
+    "childRequirements": [],
+    "implemented": [
+        "{DC11C884-2638-4C49-A195-7D29076F62A0}"
+    ],
+    "prefix": "XBTCFG",
+    "url": ""
+}

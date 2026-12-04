@@ -14,7 +14,8 @@
             "Local XBee": "Lokaler XBee",
             "No Node Identifier": "Kein Node Identifier",
             "The gateway is not connected. No XBee can be shown.": "Das Gateway ist nicht verbunden. Es können keine XBee angezeigt werden.",
-            "A missing XBee appears after the next Node Discovery of the gateway. An XBee without Node Identifier (NI) cannot be created.": "Ein fehlender XBee erscheint nach dem nächsten Node Discovery des Gateways. Ein XBee ohne Node Identifier (NI) kann nicht angelegt werden.",
+            "Node Discovery": "Node Discovery",
+            "Node Discovery searches the network for XBee, the list is updated as soon as the gateway finds a new one. An XBee without Node Identifier (NI) cannot be created.": "Node Discovery sucht im Netzwerk nach XBee, die Liste wird aktualisiert, sobald das Gateway einen neuen findet. Ein XBee ohne Node Identifier (NI) kann nicht angelegt werden.",
             "Donations in support of the author are accepted here:": "Schenkungen als Unterstützung für den Autor werden hier akzeptiert:"
         }
     }

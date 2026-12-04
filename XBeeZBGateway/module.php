@@ -20,9 +20,11 @@ eval('declare(strict_types=1);namespace XBeeZigBeeGateway {?>' . file_get_conten
 eval('declare(strict_types=1);namespace XBeeZigBeeGateway {?>' . file_get_contents(__DIR__ . '/../libs/helper/ParentIOHelper.php') . '}');
 eval('declare(strict_types=1);namespace XBeeZigBeeGateway {?>' . file_get_contents(__DIR__ . '/../libs/helper/SemaphoreHelper.php') . '}');
 
+use XBeeZigBee\Address;
 use XBeeZigBee\AtCommands;
 use XBeeZigBee\AtStatus;
 use XBeeZigBee\DeliveryStatus;
+use XBeeZigBee\Explicit;
 use XBeeZigBee\Frame;
 use XBeeZigBee\FrameParser;
 use XBeeZigBee\FrameType;
@@ -49,6 +51,7 @@ use XBeeZigBee\Variables;
  * @property NodeList $NodeList Alle bekannten Nodes.
  * @property int $ParentID Aktueller IO-Parent.
  * @property string $LocalAddr64 64-Bit-Adresse des XBee am IO (SH + SL), leer wenn unbekannt.
+ * @property array $ForwardQueue Daten (JSON), die noch an die Splitter weiterzureichen sind.
  *
  * @method bool lock(string $ident)
  * @method void unlock(string $ident)
@@ -69,9 +72,13 @@ class XBeeZigBeeGateway extends IPSModuleStrict
 
     /** Kleinstes Intervall für das zyklische Node Discovery in Sekunden. */
     private const MinNDInterval = 5;
+    /** Größte Nutzlast eines Broadcasts in Bytes; Broadcasts werden nicht aufgeteilt. */
+    private const MaxBroadcastPayload = 66;
 
     private const LockResponses = 'Responses';
     private const LockNodeList = 'NodeList';
+    private const LockForwardQueue = 'ForwardQueue';
+    private const LockForward = 'Forward';
 
     /**
      * Interne Funktion des SDK.
@@ -88,6 +95,7 @@ class XBeeZigBeeGateway extends IPSModuleStrict
         $this->NodeList = new NodeList();
         $this->ParentID = 0;
         $this->LocalAddr64 = '';
+        $this->ForwardQueue = [];
     }
 
     /**
@@ -103,6 +111,7 @@ class XBeeZigBeeGateway extends IPSModuleStrict
         $this->LastFrameID = 0;
         $this->NodeList = new NodeList();
         $this->LocalAddr64 = '';
+        $this->ForwardQueue = [];
 
         $this->RegisterVariableInteger(Variables::ModemStatus, $this->Translate('Modem status'), $this->ModemStatusPresentation(), 0);
 
@@ -140,6 +149,10 @@ class XBeeZigBeeGateway extends IPSModuleStrict
      */
     public function RequestAction(string $Ident, mixed $Value): void
     {
+        if ($Ident == Timer::Forward) {
+            $this->ForwardQueued();
+            return;
+        }
         $this->IORequestAction($Ident, $Value);
     }
 
@@ -169,6 +182,45 @@ class XBeeZigBeeGateway extends IPSModuleStrict
         return true;
     }
 
+    /**
+     * IPS-Instanzfunktion XBEE_SendBroadcastHex.
+     * Sendet Nutzdaten als Broadcast an die serielle Schnittstelle aller XBee im Netzwerk.
+     *
+     * @param string $Payload Nutzdaten hex-kodiert, höchstens 66 Bytes.
+     *
+     * @return bool true, wenn der Coordinator den Broadcast gesendet hat.
+     */
+    public function SendBroadcastHex(string $Payload): bool
+    {
+        if (($Payload === '') || !ctype_xdigit($Payload) || (strlen($Payload) % 2 != 0)) {
+            echo $this->Translate('Payload is not a valid hex string.') . PHP_EOL;
+            return false;
+        }
+        if (strlen($Payload) > self::MaxBroadcastPayload * 2) {
+            echo sprintf($this->Translate('Payload is too long (maximum %d bytes).'), self::MaxBroadcastPayload) . PHP_EOL;
+            return false;
+        }
+        if (!$this->HasActiveParent()) {
+            echo $this->Translate('Instance has no active parent.') . PHP_EOL;
+            return false;
+        }
+        $Data = (string) hex2bin($Payload);
+        $Frame = $this->Transact(
+            fn (int $FrameID) => Request::Transmit($FrameID, Address::Broadcast64, Address::Unknown16, $Data),
+            FrameType::TransmitStatus
+        );
+        if ($Frame === null) {
+            echo $this->Translate('No response from coordinator.') . PHP_EOL;
+            return false;
+        }
+        $Delivery = Response::TransmitStatus($Frame)['Delivery'];
+        if ($Delivery != DeliveryStatus::Success) {
+            echo sprintf($this->Translate('Transmission failed: %s'), $this->Translate(DeliveryStatus::ToString($Delivery))) . PHP_EOL;
+            return false;
+        }
+        return true;
+    }
+
     //################# DATENAUSTAUSCH
 
     /**
@@ -178,7 +230,14 @@ class XBeeZigBeeGateway extends IPSModuleStrict
     {
         $Data = json_decode($JSONString, true);
         if (($Data['DataID'] ?? '') == GUID::ConfiguratorToGateway) {
-            // Der Konfigurator erhält nur die bekannte Liste, es wird nichts gesendet.
+            if (($Data['Kind'] ?? '') == Kind::Discover) {
+                // Die Antworten treffen später ein und erreichen den Konfigurator über UpdateNode.
+                if (!$this->HasActiveParent()) {
+                    return Reply::Error($this->Translate('Instance has no active parent.'));
+                }
+                $this->SendFrame(Request::AtCommand($this->NextFrameID(), 'ND'));
+            }
+            // Die bekannte Liste kommt aus dem Puffer, dafür wird nichts gesendet.
             return Reply::Nodes($this->LocalAddr64, $this->NodeList->GetAll());
         }
         if (!$this->HasActiveParent()) {
@@ -326,8 +385,16 @@ class XBeeZigBeeGateway extends IPSModuleStrict
             case FrameType::RemoteAtCommandResponse:
                 $Result = Response::RemoteAtCommand($Frame);
                 $this->TouchNode($Result['Addr64'], $Result['Addr16']);
-                // no break
-                // No break. Add additional comment above this line if intentional
+                if ($this->StoreResponse($Frame)) {
+                    return;
+                }
+                if (($Result['Command'] == AtCommands::NodeIdentifier) && ($Result['Status'] == AtStatus::Ok)) {
+                    // Antwort auf die Nachfrage bei einem bisher unbekannten Absender.
+                    $this->NameNode($Result['Addr64'], $Result['Value']);
+                    return;
+                }
+                $this->SendDebug('Late response', $Frame->Data, 1);
+                return;
             case FrameType::TransmitStatus:
                 if (!$this->StoreResponse($Frame)) {
                     $this->SendDebug('Late response', $Frame->Data, 1);
@@ -349,6 +416,9 @@ class XBeeZigBeeGateway extends IPSModuleStrict
                     $this->SendToSplitter($Node, Kind::Receive, ['Options' => $Result['Options'], 'Payload' => bin2hex($Result['Payload'])]);
                 }
                 return;
+            case FrameType::ExplicitReceivePacket:
+                $this->ProcessExplicitFrame(Response::ExplicitReceive($Frame));
+                return;
             case FrameType::IOSample:
                 $Result = Response::IOSample($Frame);
                 $Node = $this->TouchNode($Result['Addr64'], $Result['Addr16']);
@@ -362,22 +432,76 @@ class XBeeZigBeeGateway extends IPSModuleStrict
     }
 
     /**
+     * Wertet einen Explicit Receive Indicator (0x91) aus. Der XBee liefert Empfangsdaten so, wenn AO nicht 0 ist.
+     * Verarbeitet werden nur die Digi-eigenen Daten, alles andere (z. B. ZDO) erscheint nur im Debug.
+     */
+    private function ProcessExplicitFrame(array $Result): void
+    {
+        $Known = ($Result['Profile'] == Explicit::DigiProfile) && ($Result['SourceEndpoint'] == Explicit::DataEndpoint) && ($Result['DestinationEndpoint'] == Explicit::DataEndpoint);
+        if ($Known && ($Result['Cluster'] == Explicit::ClusterNodeIdentification)) {
+            // Annahme (an Hardware zu prüfen): Die Nutzdaten sind wie eine ND-Antwort aufgebaut (MY, SH, SL, NI, Parent, Typ).
+            $Found = Response::NodeDiscovery($Result['Payload']);
+            $this->UpdateNode(new Node($Found['Addr64'], $Found['Addr16'], $Found['Name'], $Found['DeviceType'], $Found['Parent']));
+            return;
+        }
+        if ($Known && in_array($Result['Cluster'], [Explicit::ClusterData, Explicit::ClusterIOSample])) {
+            $Node = $this->TouchNode($Result['Addr64'], $Result['Addr16']);
+            if ($Node === null) {
+                return;
+            }
+            if ($Result['Cluster'] == Explicit::ClusterData) {
+                $this->SendToSplitter($Node, Kind::Receive, ['Options' => $Result['Options'], 'Payload' => bin2hex($Result['Payload'])]);
+            } else {
+                // Annahme (an Hardware zu prüfen): Die Nutzdaten beginnen wie im Frame 0x92 mit „Anzahl Samples“.
+                $this->SendToSplitter($Node, Kind::IOSample, ['Sample' => bin2hex($Result['Payload'])]);
+            }
+            return;
+        }
+        $this->SendDebug('Explicit frame ignored', sprintf('Profile %04X, cluster %04X, endpoints %02X/%02X', $Result['Profile'], $Result['Cluster'], $Result['SourceEndpoint'], $Result['DestinationEndpoint']), 0);
+    }
+
+    /**
      * Trägt einen Node in die Liste ein und meldet ihn an die Splitter.
+     * Die Konfiguratoren erhalten die Liste, wenn der Node neu ist oder sich Name bzw. Typ geändert haben.
      */
     private function UpdateNode(Node $Node): void
     {
         $this->SendDebug('Node', $Node->Name . ' ' . bin2hex($Node->Addr64) . ' ' . bin2hex($Node->Addr16), 0);
+        $Changed = false;
+        $Nodes = [];
         if ($this->lock(self::LockNodeList)) {
             $NodeList = $this->NodeList;
+            $Known = $NodeList->GetByAddr64($Node->Addr64);
+            $Changed = ($Known === null) || ($Known->Name !== $Node->Name) || ($Known->DeviceType !== $Node->DeviceType);
             $NodeList->Update($Node);
             $this->NodeList = $NodeList;
+            $Nodes = $NodeList->GetAll();
             $this->unlock(self::LockNodeList);
+        }
+        if ($Changed) {
+            $this->SendDataToChildren(Reply::Nodes($this->LocalAddr64, $Nodes));
         }
         $this->SendToSplitter($Node, Kind::NodeInfo, ['DeviceType' => $Node->DeviceType, 'Parent' => bin2hex($Node->Parent)]);
     }
 
     /**
+     * Trägt den Namen eines Node nach, der bisher nur mit seiner Adresse bekannt ist,
+     * und fragt Typ und Parent über ein Node Discovery nach genau diesem Namen ab.
+     */
+    private function NameNode(string $Addr64, string $Name): void
+    {
+        $Known = $this->NodeList->GetByAddr64($Addr64);
+        if (($Known === null) || ($Name === '') || ($Known->Name === $Name)) {
+            return;
+        }
+        $this->UpdateNode(new Node($Addr64, $Known->Addr16, $Name, $Known->DeviceType, $Known->Parent));
+        $this->SendFrame(Request::AtCommand($this->NextFrameID(), 'ND', $Name));
+    }
+
+    /**
      * Sucht den Absender eines Frames und führt dessen 16-Bit-Adresse nach.
+     * Ein unbekannter Absender wird ohne Namen in die Liste aufgenommen und nach seinem Node Identifier gefragt;
+     * die Antwort trifft später ein (siehe NameNode). So erscheinen auch XBee, die auf das Node Discovery nicht antworten.
      */
     private function TouchNode(string $Addr64, string $Addr16): ?Node
     {
@@ -394,6 +518,9 @@ class XBeeZigBeeGateway extends IPSModuleStrict
         }
         if ($Node === null) {
             $this->SendDebug('Unknown node', bin2hex($Addr64), 0);
+            $Node = new Node($Addr64, $Addr16);
+            $this->UpdateNode($Node);
+            $this->SendFrame(Request::RemoteAtCommand($this->NextFrameID(), $Addr64, $Addr16, AtCommands::NodeIdentifier));
         }
         return $Node;
     }
@@ -403,11 +530,50 @@ class XBeeZigBeeGateway extends IPSModuleStrict
      */
     private function SendToSplitter(Node $Node, string $Kind, array $Data): void
     {
-        $this->SendDataToChildren(json_encode(array_merge([
+        if ($Node->Name === '') {
+            // Ohne Node Identifier gibt es keinen Splitter, der die Daten annehmen könnte.
+            return;
+        }
+        $JSON = json_encode(array_merge([
             'DataID'   => GUID::GatewayToSplitter,
             'NodeName' => mb_convert_encoding($Node->Name, 'UTF-8', 'ISO-8859-1'),
             'Kind'     => $Kind
-        ], $Data)));
+        ], $Data));
+        // Nicht im Empfangsthread weiterreichen: Nimmt ein Kind gerade nichts an (z. B. eine Register Variable
+        // während RegVar_SendText), stünde sonst der Empfang und Quittungen an wartende Anfragen blieben liegen.
+        if (!$this->lock(self::LockForwardQueue)) {
+            $this->SendDataToChildren($JSON);
+            return;
+        }
+        $Queue = $this->ForwardQueue;
+        $Queue[] = $JSON;
+        $this->ForwardQueue = $Queue;
+        $this->unlock(self::LockForwardQueue);
+        $this->RegisterOnceTimer(Timer::Forward, 'IPS_RequestAction(' . $this->InstanceID . ', "' . Timer::Forward . '", true);');
+    }
+
+    /**
+     * Reicht die Warteschlange in der Reihenfolge des Empfangs an die Splitter weiter. Läuft in einem eigenen Thread.
+     */
+    private function ForwardQueued(): void
+    {
+        // Nur ein Thread reicht weiter, damit die Reihenfolge erhalten bleibt. Läuft schon einer, holt er
+        // auch die neuen Einträge ab; dieser Thread hat dann nichts zu tun.
+        if (!$this->lock(self::LockForward)) {
+            return;
+        }
+        do {
+            $Queue = [];
+            if ($this->lock(self::LockForwardQueue)) {
+                $Queue = $this->ForwardQueue;
+                $this->ForwardQueue = [];
+                $this->unlock(self::LockForwardQueue);
+            }
+            foreach ($Queue as $JSON) {
+                $this->SendDataToChildren($JSON);
+            }
+        } while (count($Queue) > 0);
+        $this->unlock(self::LockForward);
     }
 
     /**
