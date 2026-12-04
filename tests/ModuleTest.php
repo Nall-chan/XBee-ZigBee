@@ -21,6 +21,7 @@ use XBeeZigBee\Variables;
 class ModuleTest extends TestCase
 {
     private const TestIO = '{3F9A6D27-8B14-4C05-B7E2-91D0A6C4E5F3}';
+    private const TestGateway = '{FE09A822-8D2E-4192-8230-81D0E45DBF71}';
     private const NodeName = 'NODE/1';
     private const ModuleDirs = ['XBeeZBGateway', 'XBeeZBSplitter', 'XBeeZBDevice', 'XBeeZBConfigurator'];
 
@@ -320,6 +321,54 @@ class ModuleTest extends TestCase
         // Fremde Instanzen werden erst gelesen, wenn der Kernel bereit ist.
         $Source = file_get_contents(__DIR__ . '/../XBeeZBConfigurator/module.php');
         $this->assertSame(3, substr_count($Source, 'IPS_GetKernelRunlevel() != KR_READY'));
+    }
+
+    public function testTestGatewayMatchesGateway(): void
+    {
+        $Gateway = json_decode(file_get_contents(__DIR__ . '/../XBeeZBGateway/module.json'), true);
+        $Test = json_decode(file_get_contents(__DIR__ . '/TestIO/XBeeTestGateway/module.json'), true);
+        foreach (['type', 'parentRequirements', 'childRequirements', 'implemented'] as $Key) {
+            $this->assertSame($Gateway[$Key], $Test[$Key], $Key);
+        }
+    }
+
+    public function testGatewayWithoutResponseGoesToErrorAndStopsAsking(): void
+    {
+        $this->Simulator->Silent = true;
+        $Requests = count($this->Simulator->Requests);
+        $this->expectOutputString('No response from coordinator.' . PHP_EOL);
+        $Gateway = $this->CreateChild(self::TestGateway, IPS_CreateInstance(self::TestIO), [Property::API2 => true]);
+        $this->assertSame(Status::NoResponse, IPS_GetInstance($Gateway)['InstanceStatus']);
+        // Nach der unbeantworteten Abfrage des API-Modus folgt keine weitere Anfrage.
+        $Commands = array_map(fn ($Frame) => substr($Frame->Data, 1, 2), array_slice($this->Simulator->Requests, $Requests));
+        $this->assertSame(['AP'], $Commands);
+    }
+
+    public function testTimeoutIsReportedAndNextRequestWorks(): void
+    {
+        $Gateway = $this->CreateChild(self::TestGateway, IPS_CreateInstance(self::TestIO), [Property::API2 => true]);
+        $this->assertSame(IS_ACTIVE, IPS_GetInstance($Gateway)['InstanceStatus']);
+        $Local = $this->Intf($this->CreateChild(GUID::Device, $Gateway));
+        $Splitter = $this->CreateChild(GUID::Splitter, $Gateway, [Property::NodeName => self::NodeName]);
+        $Remote = $this->Intf($this->CreateChild(GUID::Device, $Splitter));
+
+        $this->Simulator->Silent = true;
+        $Start = microtime(true);
+        $this->expectOutputString(str_repeat('No response from coordinator.' . PHP_EOL, 3));
+        $this->assertSame('', $Local->ReadParameterHex('NI'));
+        $this->assertSame('', $Remote->ReadParameterHex('NI'));
+        $this->Intf($Splitter)->ForwardData(json_encode(['DataID' => GUID::SerialTX, 'Buffer' => bin2hex('Hello')]));
+        $Elapsed = microtime(true) - $Start;
+        // Drei Anfragen warten je 100 ms (Wartezeit des Test-Gateways), nicht die 5 s des Gateways.
+        $this->assertGreaterThan(0.3, $Elapsed);
+        $this->assertLessThan(2.0, $Elapsed);
+        // Die Zeitüberschreitung ändert den Status nicht und hinterlässt keine offene Anfrage.
+        $this->assertSame(IS_ACTIVE, IPS_GetInstance($Gateway)['InstanceStatus']);
+        $this->assertSame([], $this->Intf($Gateway)->Responses);
+
+        $this->Simulator->Silent = false;
+        $this->assertSame(strtoupper(bin2hex('COORD')), $Local->ReadParameterHex('NI'));
+        $this->assertSame(strtoupper(bin2hex(self::NodeName)), $Remote->ReadParameterHex('NI'));
     }
 
     public function testModuleNamesAreTranslatable(): void

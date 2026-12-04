@@ -108,6 +108,8 @@ class CoordinatorSimulator
     public array $Nodes = [];
     /** @var Frame[] Alle empfangenen Anfragen. */
     public array $Requests = [];
+    /** @var bool true = Anfragen werden gezählt, aber nicht beantwortet (Zeitüberschreitung). */
+    public bool $Silent = false;
 
     private bool $Escaped;
     private string $Buffer = '';
@@ -135,6 +137,9 @@ class CoordinatorSimulator
         $Reply = '';
         foreach ($Result->Frames as $Frame) {
             $this->Requests[] = $Frame;
+            if ($this->Silent) {
+                continue;
+            }
             foreach ($this->Handle($Frame) as $Answer) {
                 $Reply .= $Answer->ToBytes($this->Escaped);
             }
