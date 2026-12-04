@@ -8,7 +8,7 @@ declare(strict_types=1);
  *
  * @package       XBeeZigBee
  * @file          module.php
- * @author        Michael Tröger <micha@nall-chan.net>
+ * @author        Michael Tröger <nall4chan@gmail.com>
  * @copyright     2018 Michael Tröger
  * @license       https://creativecommons.org/licenses/by-nc-sa/4.0/ CC BY-NC-SA 4.0
  * @version       2.3
@@ -456,30 +456,30 @@ class XBZBDevice extends IPSModule
                 switch (ord($CMDData->Data)) {
                     case 0:
                     case 1:
-                        $VarID = @$this->GetIDForIdent($CMDData->ATCommand);
+                        $VarID = @$this->GetIDForIdent($CMDData->GetCommand());
                         if ($VarID > 0) {
-                            $this->DisableAction($CMDData->ATCommand);
+                            $this->DisableAction($CMDData->GetCommand());
                             IPS_SetVariableCustomProfile($VarID, '');
                         }
                         break;
                     case 2:
 
-                        $VarID = $this->RegisterVariableInteger('A' . $CMDData->ATCommand, 'A' . $CMDData->ATCommand);
-                        $this->DisableAction('A' . $CMDData->ATCommand);
+                        $VarID = $this->RegisterVariableInteger('A' . $CMDData->GetCommand(), 'A' . $CMDData->GetCommand(), '', 0);
+                        $this->DisableAction('A' . $CMDData->GetCommand());
                         break;
                     case 3:
-                        $VarID = $this->RegisterVariableBoolean($CMDData->ATCommand, $CMDData->ATCommand);
-                        $this->DisableAction($CMDData->ATCommand);
+                        $VarID = $this->RegisterVariableBoolean($CMDData->GetCommand(), $CMDData->GetCommand(), '', 0);
+                        $this->DisableAction($CMDData->GetCommand());
                         break;
                     case 4:
-                        $VarID = $this->RegisterVariableBoolean($CMDData->ATCommand, $CMDData->ATCommand, '~Switch');
-                        $this->EnableAction($CMDData->ATCommand);
-                        $this->SetValue($CMDData->ATCommand, false);
+                        $VarID = $this->RegisterVariableBoolean($CMDData->GetCommand(), $CMDData->GetCommand(), '~Switch', 0);
+                        $this->EnableAction($CMDData->GetCommand());
+                        $this->SetValue($CMDData->GetCommand(), false);
                         break;
                     case 5:
-                        $VarID = $this->RegisterVariableBoolean($CMDData->ATCommand, $CMDData->ATCommand, '~Switch');
-                        $this->EnableAction($CMDData->ATCommand);
-                        $this->SetValue($CMDData->ATCommand, true);
+                        $VarID = $this->RegisterVariableBoolean($CMDData->GetCommand(), $CMDData->GetCommand(), '~Switch', 0);
+                        $this->EnableAction($CMDData->GetCommand());
+                        $this->SetValue($CMDData->GetCommand(), true);
 
                         break;
                 }
