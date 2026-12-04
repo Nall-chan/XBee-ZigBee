@@ -20,6 +20,7 @@ Einbindung eines ZigBee-Netzwerks aus XBee-Funkmodulen (ZigBee, Serie 2) von Dig
 - [2. Voraussetzungen](#2-voraussetzungen)
 - [3. Software-Installation](#3-software-installation)
 - [4. Enthaltene Module](#4-enthaltene-module)
+  - [XBee ZigBee Konfigurator](#xbee-zigbee-konfigurator)
   - [XBee ZigBee Gateway](#xbee-zigbee-gateway)
   - [XBee ZigBee Splitter](#xbee-zigbee-splitter)
   - [XBee ZigBee Device](#xbee-zigbee-device)
@@ -37,6 +38,7 @@ Einbindung eines ZigBee-Netzwerks aus XBee-Funkmodulen (ZigBee, Serie 2) von Dig
 - Die analogen und digitalen IO-Pins aller XBee im Netzwerk (auch des Coordinators) als Statusvariablen, Ausgänge sind schaltbar.  
 - Empfang von IO-Samples, die ein XBee zyklisch oder bei Änderung eines Eingangs sendet.  
 - Lesen und Schreiben der Parameter (AT-Kommandos) aller XBee im Netzwerk.  
+- Ein Konfigurator zeigt die gefundenen XBee und legt die Instanzen dafür an.  
 
 ![Datenfluss in Symcon](imgs/dataflow_overview.svg)  
 
@@ -127,6 +129,10 @@ Die gefundenen XBee lassen sich danach auch aus der Ferne konfigurieren.
 
 ## 4. Enthaltene Module
 
+### [XBee ZigBee Konfigurator](XBeeZBConfigurator/README.md)
+
+Zeigt die XBee im Netzwerk des Coordinators und legt die passenden Splitter- und Device-Instanzen an.  
+
 ### [XBee ZigBee Gateway](XBeeZBGateway/README.md)
 
 Verbindet Symcon über eine serielle Schnittstelle mit dem Coordinator und stellt das ZigBee-Netzwerk den anderen Instanzen bereit.  
@@ -145,11 +151,12 @@ Bildet die analogen und digitalen IO-Pins eines XBee als Statusvariablen ab und 
 
 ### 1. GUID der Module
 
-|        Modul         |   Typ    |                  GUID                  |
-| :------------------: | :------: | :------------------------------------: |
-| XBee ZigBee Gateway  | Splitter | {B92E4FAA-1754-4FDC-8F7F-957C65A7ABB8} |
-| XBee ZigBee Splitter | Splitter | {61051B08-5B92-472B-AFB2-6D971D9B99EE} |
-|  XBee ZigBee Device  |  Gerät   | {68468B6F-DC2B-4A04-83A5-DA072651E4B5} |
+|          Modul           |     Typ      |                  GUID                  |
+| :----------------------: | :----------: | :------------------------------------: |
+| XBee ZigBee Konfigurator | Konfigurator | {D9DE39E1-E9DA-4DF7-BE6A-A64A35BE4B63} |
+|   XBee ZigBee Gateway    |   Splitter   | {B92E4FAA-1754-4FDC-8F7F-957C65A7ABB8} |
+|   XBee ZigBee Splitter   |   Splitter   | {61051B08-5B92-472B-AFB2-6D971D9B99EE} |
+|    XBee ZigBee Device    |    Gerät     | {68468B6F-DC2B-4A04-83A5-DA072651E4B5} |
 
 ### 2. Changelog
 
@@ -161,6 +168,10 @@ Bildet die analogen und digitalen IO-Pins eines XBee als Statusvariablen ab und 
 > - Die Analogeingänge zeigen jetzt die Spannung in mV statt eines umgerechneten Rohwertes.  
 > - Die Konfiguration der IO-Pins wird nicht mehr bei jedem Start von Symcon gelesen, sondern nur beim ersten Einrichten und über `XBEE_ReadConfig` bzw. den Button `Konfiguration lesen`.  
 > - `XBEE_ReadParameter` erlaubt die Kommandos `ND` und `DN` nicht mehr.  
+
+**Neue Module**  
+
+- [XBee ZigBee Konfigurator](XBeeZBConfigurator/README.md): Zeigt die XBee im Netzwerk und legt Splitter und Devices an.  
 
 **Neue Funktionen und Aktionen**  
 

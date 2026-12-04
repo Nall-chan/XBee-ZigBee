@@ -50,6 +50,9 @@ Dieses Modul ist Bestandteil der [XBee ZigBee Library](../README.md#3-software-i
 
 Das Modul ist im Dialog `Instanz hinzufügen` unter dem Hersteller `Digi` oder über den Schnellfilter `XBee` zu finden. In der deutschen Konsole heißt es `XBee ZigBee Gerät`.  
 
+> [!TIP]
+> Der [XBee ZigBee Konfigurator](../XBeeZBConfigurator/README.md) zeigt die gefundenen XBee und legt das Device an der richtigen übergeordneten Instanz an.
+
 ![Instanz hinzufügen](../imgs/create.png)  
 
 Die übergeordnete Instanz bestimmt, zu welchem XBee die Instanz gehört:  

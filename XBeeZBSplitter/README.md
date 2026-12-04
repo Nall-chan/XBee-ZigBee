@@ -50,6 +50,9 @@ Dieses Modul ist Bestandteil der [XBee ZigBee Library](../README.md#3-software-i
 Das Modul ist im Dialog `Instanz hinzufügen` unter dem Hersteller `Digi` oder über den Schnellfilter `XBee` zu finden.  
 Für jeden entfernten XBee wird ein eigener Splitter angelegt. Alle Splitter nutzen dasselbe [XBee ZigBee Gateway](../XBeeZBGateway/README.md) als übergeordnete Instanz.  
 
+> [!TIP]
+> Der [XBee ZigBee Konfigurator](../XBeeZBConfigurator/README.md) zeigt die gefundenen XBee und legt den Splitter mit dem richtigen Node Identifier an.
+
 ![Instanz hinzufügen](../imgs/create.png)  
 
 ![Konfiguration](imgs/config.png)  

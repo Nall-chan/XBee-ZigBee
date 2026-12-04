@@ -22,6 +22,7 @@ class ModuleTest extends TestCase
 {
     private const TestIO = '{3F9A6D27-8B14-4C05-B7E2-91D0A6C4E5F3}';
     private const NodeName = 'NODE/1';
+    private const ModuleDirs = ['XBeeZBGateway', 'XBeeZBSplitter', 'XBeeZBDevice', 'XBeeZBConfigurator'];
 
     private CoordinatorSimulator $Simulator;
     private SimulatedNode $Node;
@@ -46,7 +47,7 @@ class ModuleTest extends TestCase
         $this->assertSame(IS_ACTIVE, IPS_GetInstance($this->Gateway)['InstanceStatus']);
         $this->assertSame('COM-TEST', IPS_GetObject($this->Gateway)['ObjectSummary']);
         $Commands = array_map(fn ($Frame) => substr($Frame->Data, 1, 2), $this->Simulator->Requests);
-        $this->assertSame(['AP', 'ND'], $Commands);
+        $this->assertSame(['AP', 'SH', 'SL', 'ND'], $Commands);
     }
 
     public function testGatewayReportsWrongApiMode(): void
@@ -215,9 +216,99 @@ class ModuleTest extends TestCase
         $this->Intf($Splitter)->ForwardData(json_encode(['DataID' => GUID::SerialTX, 'Buffer' => bin2hex('x')]));
     }
 
+    public function testConfiguratorOffersSplitterAndDevices(): void
+    {
+        $Configurator = $this->CreateChild(GUID::Configurator, $this->Gateway);
+        $this->assertSame('COM-TEST', IPS_GetObject($Configurator)['ObjectSummary']);
+        $Values = $this->ConfiguratorValues($Configurator);
+        $this->assertCount(3, $Values);
+
+        // XBee am Gateway: Device direkt am Gateway, Adresse aus SH und SL.
+        $this->assertSame(0, $Values[0]['instanceID']);
+        $this->assertSame('0013A20040000001', $Values[0]['address']);
+        $this->assertSame([GUID::Device, GUID::Gateway, self::TestIO], array_column($Values[0]['create'], 'moduleID'));
+        $this->assertSame(true, $Values[0]['create'][1]['configuration'][Property::API2]);
+
+        // Entfernter XBee: Splitter, darunter das Device.
+        $this->assertSame(self::NodeName, $Values[1]['name']);
+        $this->assertSame('0013A200407D1113', $Values[1]['address']);
+        $this->assertSame(0, $Values[1]['parent']);
+        $this->assertSame([GUID::Splitter, GUID::Gateway, self::TestIO], array_column($Values[1]['create'], 'moduleID'));
+        $this->assertSame([Property::NodeName => self::NodeName], $Values[1]['create'][0]['configuration']);
+        $this->assertSame($Values[1]['id'], $Values[2]['parent']);
+        $this->assertSame([GUID::Device, GUID::Splitter, GUID::Gateway, self::TestIO], array_column($Values[2]['create'], 'moduleID'));
+        $this->assertSame([], $Values[2]['create'][0]['configuration']);
+    }
+
+    public function testConfiguratorMatchesExistingInstances(): void
+    {
+        $Configurator = $this->CreateChild(GUID::Configurator, $this->Gateway);
+        $Local = $this->CreateChild(GUID::Device, $this->Gateway);
+        $Splitter = $this->CreateChild(GUID::Splitter, $this->Gateway, [Property::NodeName => self::NodeName]);
+        $Device = $this->CreateChild(GUID::Device, $Splitter);
+        // Das Device am verwaisten Splitter meldet beim Lesen der Pins, dass der Node fehlt.
+        $this->expectOutputRegex('/GONE/');
+        $Orphan = $this->CreateChild(GUID::Splitter, $this->Gateway, [Property::NodeName => 'GONE']);
+        $OrphanDevice = $this->CreateChild(GUID::Device, $Orphan);
+
+        $Values = $this->ConfiguratorValues($Configurator);
+        $this->assertSame([$Local, $Splitter, $Device, $Orphan, $OrphanDevice], array_column($Values, 'instanceID'));
+        // Die Hardware kennt die ersten drei Zeilen, sie tragen create; die verwaisten Instanzen nicht.
+        $this->assertSame([true, true, true, false, false], array_map(fn ($Value) => isset($Value['create']), $Values));
+        $this->assertSame($Values[3]['id'], $Values[4]['parent']);
+        $this->assertSame('GONE', $Values[3]['NodeName']);
+    }
+
+    public function testConfiguratorIgnoresInstancesOfOtherGateways(): void
+    {
+        $Configurator = $this->CreateChild(GUID::Configurator, $this->Gateway);
+        $OtherIO = IPS_CreateInstance(self::TestIO);
+        $OtherGateway = $this->CreateChild(GUID::Gateway, $OtherIO, [Property::API2 => true]);
+        $this->CreateChild(GUID::Splitter, $OtherGateway, [Property::NodeName => self::NodeName]);
+        $this->CreateChild(GUID::Device, $OtherGateway);
+        $this->assertSame([0, 0, 0], array_column($this->ConfiguratorValues($Configurator), 'instanceID'));
+    }
+
+    public function testConfiguratorMarksNodeWithoutNameAndLocalNode(): void
+    {
+        $this->Simulator->AddNode(new SimulatedNode("\x00\x13\xA2\x00\x40\x7D\x22\x22", "\x56\x78", '', XBeeZigBee\Node::EndDevice));
+        // Der Coordinator meldet sich im Node Discovery auch selbst.
+        $this->Simulator->AddNode(new SimulatedNode($this->Simulator->Local->Addr64, "\x00\x00", 'COORD', XBeeZigBee\Node::Coordinator));
+        IPS_ApplyChanges($this->Gateway);
+        $Configurator = $this->CreateChild(GUID::Configurator, $this->Gateway);
+        $Values = $this->ConfiguratorValues($Configurator);
+        $this->assertCount(4, $Values);
+        $this->assertSame('COORD IO', $Values[0]['name']);
+        $this->assertSame('COORD', $Values[0]['NodeName']);
+        $this->assertSame($this->Intf($Configurator)->Translate('Coordinator'), $Values[0]['Type']);
+        $this->assertSame('0013A200407D2222', $Values[3]['address']);
+        $this->assertArrayNotHasKey('create', $Values[3]);
+        $this->assertArrayNotHasKey('instanceID', $Values[3]);
+    }
+
+    public function testConfiguratorWithoutGatewayShowsHint(): void
+    {
+        $Configurator = IPS_CreateInstance(GUID::Configurator);
+        IPS_ApplyChanges($Configurator);
+        $Form = json_decode($this->Intf($Configurator)->GetConfigurationForm(), true);
+        $this->assertTrue($Form['actions'][0]['visible']);
+        $this->assertSame([], $Form['actions'][1]['values']);
+    }
+
+    public function testConfiguratorTextsAreTranslated(): void
+    {
+        $Locale = json_decode(file_get_contents(__DIR__ . '/../XBeeZBConfigurator/locale.json'), true)['translations']['de'];
+        foreach (['Coordinator', 'Router', 'End device', 'Local XBee', 'IO pins', 'No Node Identifier'] as $Text) {
+            $this->assertArrayHasKey($Text, $Locale);
+        }
+        // Fremde Instanzen werden erst gelesen, wenn der Kernel bereit ist.
+        $Source = file_get_contents(__DIR__ . '/../XBeeZBConfigurator/module.php');
+        $this->assertSame(3, substr_count($Source, 'IPS_GetKernelRunlevel() != KR_READY'));
+    }
+
     public function testModuleNamesAreTranslatable(): void
     {
-        foreach (['XBeeZBGateway', 'XBeeZBSplitter', 'XBeeZBDevice'] as $Dir) {
+        foreach (self::ModuleDirs as $Dir) {
             $Module = json_decode(file_get_contents(__DIR__ . '/../' . $Dir . '/module.json'), true);
             $Locale = json_decode(file_get_contents(__DIR__ . '/../' . $Dir . '/locale.json'), true)['translations']['de'];
             $this->assertSame([], $Module['aliases']);
@@ -227,7 +318,7 @@ class ModuleTest extends TestCase
 
     public function testEveryTranslateCallHasTranslation(): void
     {
-        foreach (['XBeeZBGateway', 'XBeeZBSplitter', 'XBeeZBDevice'] as $Dir) {
+        foreach (self::ModuleDirs as $Dir) {
             $Locale = json_decode(file_get_contents(__DIR__ . '/../' . $Dir . '/locale.json'), true)['translations']['de'];
             $Texts = [];
             preg_match_all('/Translate\(\'((?:[^\'\\\\]|\\\\.)*)\'\)/', file_get_contents(__DIR__ . '/../' . $Dir . '/module.php'), $Matches);
@@ -241,7 +332,7 @@ class ModuleTest extends TestCase
 
     public function testNoErrorOutputViaTriggerError(): void
     {
-        foreach (['XBeeZBGateway', 'XBeeZBSplitter', 'XBeeZBDevice'] as $Dir) {
+        foreach (self::ModuleDirs as $Dir) {
             $Source = file_get_contents(__DIR__ . '/../' . $Dir . '/module.php');
             $this->assertStringNotContainsString('trigger_error', $Source);
             $this->assertStringNotContainsString('IPS_Sleep', $Source);
@@ -255,6 +346,17 @@ class ModuleTest extends TestCase
         IPS_SetConfiguration($ID, json_encode((object) $Configuration));
         IPS_ApplyChanges($ID);
         return $ID;
+    }
+
+    /**
+     * Liefert die Zeilen des Konfigurators.
+     */
+    private function ConfiguratorValues(int $ID): array
+    {
+        $Form = json_decode($this->Intf($ID)->GetConfigurationForm(), true);
+        $this->assertFalse($Form['actions'][0]['visible']);
+        $this->assertSame('Configurator', $Form['actions'][1]['type']);
+        return $Form['actions'][1]['values'];
     }
 
     private function Intf(int $ID): object

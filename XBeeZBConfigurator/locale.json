@@ -1,0 +1,21 @@
+{
+    "translations": {
+        "de": {
+            "XBee ZigBee Configurator": "XBee ZigBee Konfigurator",
+            "XBee in the network": "XBee im Netzwerk",
+            "Name": "Name",
+            "Type": "Typ",
+            "Node Identifier (NI)": "Node Identifier (NI)",
+            "Address": "Adresse",
+            "Coordinator": "Coordinator",
+            "Router": "Router",
+            "End device": "EndDevice",
+            "IO pins": "IO-Pins",
+            "Local XBee": "Lokaler XBee",
+            "No Node Identifier": "Kein Node Identifier",
+            "The gateway is not connected. No XBee can be shown.": "Das Gateway ist nicht verbunden. Es können keine XBee angezeigt werden.",
+            "A missing XBee appears after the next Node Discovery of the gateway. An XBee without Node Identifier (NI) cannot be created.": "Ein fehlender XBee erscheint nach dem nächsten Node Discovery des Gateways. Ein XBee ohne Node Identifier (NI) kann nicht angelegt werden.",
+            "Donations in support of the author are accepted here:": "Schenkungen als Unterstützung für den Autor werden hier akzeptiert:"
+        }
+    }
+}

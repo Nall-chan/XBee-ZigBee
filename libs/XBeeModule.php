@@ -29,6 +29,7 @@ class GUID
     public const Gateway = '{B92E4FAA-1754-4FDC-8F7F-957C65A7ABB8}';
     public const Splitter = '{61051B08-5B92-472B-AFB2-6D971D9B99EE}';
     public const Device = '{68468B6F-DC2B-4A04-83A5-DA072651E4B5}';
+    public const Configurator = '{D9DE39E1-E9DA-4DF7-BE6A-A64A35BE4B63}';
 
     /** Byte-Strom zum IO bzw. vom Kind des Splitters (Simple TX). */
     public const SerialTX = '{79827379-F36E-4ADA-8A95-5F8D1DC92FA9}';
@@ -42,6 +43,10 @@ class GUID
     public const DeviceToParent = '{C2813FBB-CBA1-4A92-8896-C8BC32A82BA4}';
     /** Splitter an Device: IO-Sample. */
     public const ParentToDevice = '{A245A1A6-2618-47B2-AF49-0EDCAB93CCD0}';
+    /** Konfigurator an Gateway: Liste der bekannten Nodes abfragen. */
+    public const ConfiguratorToGateway = '{A66E7B07-4A83-4D67-B7CF-550917DDC036}';
+    /** Gateway an Konfigurator: nur für die Verbindung nötig, es werden keine Daten gesendet. */
+    public const GatewayToConfigurator = '{DC11C884-2638-4C49-A195-7D29076F62A0}';
 }
 
 /**
@@ -117,6 +122,8 @@ class AtCommands
     public const Sample = 'IS';
     /** API-Modus. */
     public const ApiMode = 'AP';
+    /** Obere und untere Hälfte der 64-Bit-Adresse. */
+    public const SerialNumber = ['SH', 'SL'];
     /** Kommandos, deren Wert nicht im Debug erscheinen darf (Netzwerkschlüssel). */
     public const Secret = ['KY', 'NK'];
 
@@ -178,6 +185,26 @@ class Reply
     public static function Transmit(int $Delivery): string
     {
         return json_encode(['Delivery' => $Delivery]);
+    }
+
+    /**
+     * Antwort auf die Abfrage der Node-Liste.
+     *
+     * @param string $Local 64-Bit-Adresse des XBee am Gateway, leer wenn unbekannt.
+     * @param Node[] $Nodes Alle bekannten Nodes.
+     */
+    public static function Nodes(string $Local, array $Nodes): string
+    {
+        $List = [];
+        foreach ($Nodes as $Node) {
+            $List[] = [
+                'Name'       => mb_convert_encoding($Node->Name, 'UTF-8', 'ISO-8859-1'),
+                'Addr64'     => strtoupper(bin2hex($Node->Addr64)),
+                'Addr16'     => strtoupper(bin2hex($Node->Addr16)),
+                'DeviceType' => $Node->DeviceType
+            ];
+        }
+        return json_encode(['Local' => strtoupper(bin2hex($Local)), 'Nodes' => $List]);
     }
 
     /**

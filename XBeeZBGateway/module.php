@@ -48,6 +48,7 @@ use XBeeZigBee\Variables;
  * @property int $LastFrameID Zuletzt vergebene FrameID.
  * @property NodeList $NodeList Alle bekannten Nodes.
  * @property int $ParentID Aktueller IO-Parent.
+ * @property string $LocalAddr64 64-Bit-Adresse des XBee am IO (SH + SL), leer wenn unbekannt.
  *
  * @method bool lock(string $ident)
  * @method void unlock(string $ident)
@@ -86,6 +87,7 @@ class XBeeZigBeeGateway extends IPSModuleStrict
         $this->LastFrameID = 0;
         $this->NodeList = new NodeList();
         $this->ParentID = 0;
+        $this->LocalAddr64 = '';
     }
 
     /**
@@ -100,6 +102,7 @@ class XBeeZigBeeGateway extends IPSModuleStrict
         $this->Responses = [];
         $this->LastFrameID = 0;
         $this->NodeList = new NodeList();
+        $this->LocalAddr64 = '';
 
         $this->RegisterVariableInteger(Variables::ModemStatus, $this->Translate('Modem status'), $this->ModemStatusPresentation(), 0);
 
@@ -174,6 +177,10 @@ class XBeeZigBeeGateway extends IPSModuleStrict
     public function ForwardData(string $JSONString): string
     {
         $Data = json_decode($JSONString, true);
+        if (($Data['DataID'] ?? '') == GUID::ConfiguratorToGateway) {
+            // Der Konfigurator erhält nur die bekannte Liste, es wird nichts gesendet.
+            return Reply::Nodes($this->LocalAddr64, $this->NodeList->GetAll());
+        }
         if (!$this->HasActiveParent()) {
             return Reply::Error($this->Translate('Instance has no active parent.'));
         }
@@ -270,10 +277,33 @@ class XBeeZigBeeGateway extends IPSModuleStrict
             return;
         }
         $this->SetStatus(IS_ACTIVE);
+        $this->LocalAddr64 = $this->ReadLocalAddress();
         $this->SendFrame(Request::AtCommand($this->NextFrameID(), 'ND'));
     }
 
     //################# PRIVATE
+
+    /**
+     * Liest die 64-Bit-Adresse des XBee am IO (SH und SL). Der Konfigurator erkennt daran den eigenen XBee in der Node-Liste.
+     *
+     * @return string 8 Bytes, leer wenn der XBee nicht antwortet.
+     */
+    private function ReadLocalAddress(): string
+    {
+        $Address = '';
+        foreach (AtCommands::SerialNumber as $Command) {
+            $Frame = $this->Transact(fn (int $FrameID) => Request::AtCommand($FrameID, $Command), FrameType::AtCommandResponse);
+            if ($Frame === null) {
+                return '';
+            }
+            $Result = Response::AtCommand($Frame);
+            if (($Result['Status'] != AtStatus::Ok) || (strlen($Result['Value']) > 4)) {
+                return '';
+            }
+            $Address .= str_pad($Result['Value'], 4, "\x00", STR_PAD_LEFT);
+        }
+        return $Address;
+    }
 
     /**
      * Wertet einen empfangenen Frame aus.

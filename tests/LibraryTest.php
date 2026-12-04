@@ -11,6 +11,11 @@ class LibraryTest extends TestCaseSymconValidation
         $this->validateLibrary(__DIR__ . '/..');
     }
 
+    public function testValidateXBeeZBConfigurator(): void
+    {
+        $this->validateModule(__DIR__ . '/../XBeeZBConfigurator');
+    }
+
     public function testValidateXBeeZBDevice(): void
     {
         $this->validateModule(__DIR__ . '/../XBeeZBDevice');

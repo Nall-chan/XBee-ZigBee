@@ -1,0 +1,16 @@
+{
+    "id": "{D9DE39E1-E9DA-4DF7-BE6A-A64A35BE4B63}",
+    "name": "XBee ZigBee Configurator",
+    "type": 4,
+    "vendor": "Digi",
+    "aliases": [],
+    "parentRequirements": [
+        "{A66E7B07-4A83-4D67-B7CF-550917DDC036}"
+    ],
+    "childRequirements": [],
+    "implemented": [
+        "{DC11C884-2638-4C49-A195-7D29076F62A0}"
+    ],
+    "prefix": "XBEE",
+    "url": "https://github.com/Nall-chan/XBee-ZigBee/blob/master/XBeeZBConfigurator/README.md"
+}
