@@ -1,11 +1,9 @@
 {
     "id": "{68468B6F-DC2B-4A04-83A5-DA072651E4B5}",
-    "name": "XBZBDevice",
+    "name": "XBee ZigBee Device",
     "type": 3,
     "vendor": "Digi",
-    "aliases": [
-        "XBee ZigBee Device"
-    ],
+    "aliases": [],
     "parentRequirements": [
         "{C2813FBB-CBA1-4A92-8896-C8BC32A82BA4}"
     ],
@@ -14,5 +12,5 @@
         "{A245A1A6-2618-47B2-AF49-0EDCAB93CCD0}"
     ],
     "prefix": "XBEE",
-    "url": "https://github.com/Nall-chan/XBee-ZigBee/blob/master/README.md"
+    "url": "https://github.com/Nall-chan/XBee-ZigBee/blob/master/XBeeZBDevice/README.md"
 }

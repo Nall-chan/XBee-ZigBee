@@ -12,7 +12,7 @@
         },
         {
             "type": "Label",
-            "caption": "This module is free for non-commercial use,\r\nDonations in support of the author are accepted here:"
+            "caption": "Donations in support of the author are accepted here:"
         },
         {
             "type": "RowLayout",
@@ -32,14 +32,9 @@
     ],
     "status": [
         {
-            "code": 102,
-            "icon": "active",
-            "caption": "Node Identifier gültig."
-        },
-        {
             "code": 202,
             "icon": "error",
-            "caption": "Node Identifier darf nicht leer sein."
+            "caption": "Node Identifier is empty."
         }
     ]
 }

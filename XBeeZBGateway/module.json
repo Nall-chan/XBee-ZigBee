@@ -1,11 +1,9 @@
 {
     "id": "{B92E4FAA-1754-4FDC-8F7F-957C65A7ABB8}",
-    "name": "XBZBGateway",
+    "name": "XBee ZigBee Gateway",
     "type": 2,
     "vendor": "Digi",
-    "aliases": [
-        "XBee ZigBee Gateway"
-    ],
+    "aliases": [],
     "parentRequirements": [
         "{79827379-F36E-4ADA-8A95-5F8D1DC92FA9}"
     ],
@@ -19,5 +17,5 @@
         "{C2813FBB-CBA1-4A92-8896-C8BC32A82BA4}"
     ],
     "prefix": "XBEE",
-    "url": "https://github.com/Nall-chan/XBee-ZigBee/blob/master/README.md"
+    "url": "https://github.com/Nall-chan/XBee-ZigBee/blob/master/XBeeZBGateway/README.md"
 }

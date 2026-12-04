@@ -1,37 +1,35 @@
 {
     "elements": [
         {
-            "type": "Label",
-            "label": "Pin Read Timer:"
-        },
-        {
             "name": "Interval",
-            "type": "IntervalBox",
-            "caption": "seconds"
+            "type": "NumberSpinner",
+            "caption": "Interval for requesting the pin states",
+            "suffix": "seconds",
+            "minimum": 0
         },
         {
             "name": "EmulateStatus",
             "type": "CheckBox",
-            "caption": "Emulate Status"
+            "caption": "Emulate status"
         }
     ],
     "actions": [
         {
             "type": "Button",
-            "label": "Request State",
-            "onClick": "XBee_RequestState($id);"
+            "caption": "Request state",
+            "onClick": "XBEE_RequestState($id);"
         },
         {
             "type": "Button",
-            "label": "Read Config",
-            "onClick": "XBee_ReadConfig($id);"
+            "caption": "Read configuration",
+            "onClick": "XBEE_ReadConfig($id);"
         },
         {
             "type": "TestCenter"
         },
         {
             "type": "Label",
-            "caption": "This module is free for non-commercial use,\r\nDonations in support of the author are accepted here:"
+            "caption": "Donations in support of the author are accepted here:"
         },
         {
             "type": "RowLayout",

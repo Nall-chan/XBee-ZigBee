@@ -9,621 +9,403 @@ declare(strict_types=1);
  * @package       XBeeZigBee
  * @file          module.php
  * @author        Michael Tröger <nall4chan@gmail.com>
- * @copyright     2018 Michael Tröger
+ * @copyright     2015-2026 Michael Tröger
  * @license       https://creativecommons.org/licenses/by-nc-sa/4.0/ CC BY-NC-SA 4.0
- * @version       2.3
- *
- * @todo Timer überprüfen
+ * @version       3.0
  */
-require_once __DIR__ . '/../libs/XBeeZBClass.php';  // diverse Klassen
+require_once __DIR__ . '/../libs/XBeeModule.php';
+
+eval('declare(strict_types=1);namespace XBeeZigBeeDevice {?>' . file_get_contents(__DIR__ . '/../libs/helper/DebugHelper.php') . '}');
+
+use XBeeZigBee\AtCommands;
+use XBeeZigBee\AtStatus;
+use XBeeZigBee\Attribute;
+use XBeeZigBee\GUID;
+use XBeeZigBee\IOSample;
+use XBeeZigBee\PinMode;
+use XBeeZigBee\Property;
+use XBeeZigBee\ProtocolException;
+use XBeeZigBee\Reply;
+use XBeeZigBee\Timer;
+use XBeeZigBee\Variables;
 
 /**
- * XBZBDevice ist die Klasse für die IO-Pins und die Konfiguration eines XBee-Nodes.
- * Erweitert ipsmodule
+ * XBeeZigBeeDevice ist die Klasse für die IO-Pins und die Konfiguration eines XBee-Node.
  */
-class XBZBDevice extends IPSModule
+class XBeeZigBeeDevice extends IPSModuleStrict
 {
-    use DebugHelper;
-    use InstanceStatus;
-
-    /**
-     * Enthält die digitalen IO-Pins wie sie in den IO-Sampeln übertragen werden.
-     *
-     * @var array
-     * @access private
-     */
-    private $DPin_Name = ['D0', 'D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7', '', '', 'P0', 'P1', 'P2'];
-
-    /**
-     * Enthält die analogen IO-Pins wie sie in den IO-Sampeln übertragen werden.
-     *
-     * @var array
-     * @access private
-     */
-    private $APin_Name = ['AD0', 'AD1', 'AD2', 'AD3', '', '', '', 'VSS'];
-
-    /**
-     * Enthält alle AT Parameter welche beschrieben werden können.
-     *
-     * @var array
-     * @access private
-     */
-    private $AT_WriteCommand = [
-        TXB_AT_Commands::AT_D0,
-        TXB_AT_Commands::AT_D1,
-        TXB_AT_Commands::AT_D2,
-        TXB_AT_Commands::AT_D3,
-        TXB_AT_Commands::AT_D4,
-        TXB_AT_Commands::AT_D5,
-        TXB_AT_Commands::AT_D6,
-        TXB_AT_Commands::AT_D7,
-        TXB_AT_Commands::AT_P0,
-        TXB_AT_Commands::AT_P1,
-        TXB_AT_Commands::AT_P2,
-        TXB_AT_Commands::AT_ID,
-        TXB_AT_Commands::AT_SC,
-        TXB_AT_Commands::AT_SD,
-        TXB_AT_Commands::AT_ZS,
-        TXB_AT_Commands::AT_NJ,
-        TXB_AT_Commands::AT_DH,
-        TXB_AT_Commands::AT_DL,
-        TXB_AT_Commands::AT_NI,
-        TXB_AT_Commands::AT_NR,
-        TXB_AT_Commands::AT_NH,
-        TXB_AT_Commands::AT_BH,
-        TXB_AT_Commands::AT_AR,
-        TXB_AT_Commands::AT_DD,
-        TXB_AT_Commands::AT_NT,
-        TXB_AT_Commands::AT_NO,
-        TXB_AT_Commands::AT_CR,
-        TXB_AT_Commands::AT_SE,
-        TXB_AT_Commands::AT_DE,
-        TXB_AT_Commands::AT_CI,
-        TXB_AT_Commands::AT_PL,
-        TXB_AT_Commands::AT_PM,
-        TXB_AT_Commands::AT_EE,
-        TXB_AT_Commands::AT_EO,
-        TXB_AT_Commands::AT_KY,
-        TXB_AT_Commands::AT_NK,
-        TXB_AT_Commands::AT_BD,
-        TXB_AT_Commands::AT_NB,
-        TXB_AT_Commands::AT_SB,
-        TXB_AT_Commands::AT_RO,
-        TXB_AT_Commands::AT_AP,
-        TXB_AT_Commands::AT_AO,
-        TXB_AT_Commands::AT_CT,
-        TXB_AT_Commands::AT_GT,
-        TXB_AT_Commands::AT_CC,
-        TXB_AT_Commands::AT_SM,
-        TXB_AT_Commands::AT_ST,
-        TXB_AT_Commands::AT_SP,
-        TXB_AT_Commands::AT_SN,
-        TXB_AT_Commands::AT_SO,
-        TXB_AT_Commands::AT_PO,
-        TXB_AT_Commands::AT_PR,
-        TXB_AT_Commands::AT_LT,
-        TXB_AT_Commands::AT_RP,
-        TXB_AT_Commands::AT_DO,
-        TXB_AT_Commands::AT_IR,
-        TXB_AT_Commands::AT_IC,
-        TXB_AT_Commands::AT_VV];
-
-    /**
-     * Enthält alle AT Parameter welche gelesen werden können.
-     *
-     * @var array
-     * @access private
-     */
-    private $AT_ReadCommand = [
-        TXB_AT_Commands::AT_DN,
-        TXB_AT_Commands::AT_ND,
-        TXB_AT_Commands::AT_D0,
-        TXB_AT_Commands::AT_D1,
-        TXB_AT_Commands::AT_D2,
-        TXB_AT_Commands::AT_D3,
-        TXB_AT_Commands::AT_D4,
-        TXB_AT_Commands::AT_D5,
-        TXB_AT_Commands::AT_D6,
-        TXB_AT_Commands::AT_D7,
-        TXB_AT_Commands::AT_P0,
-        TXB_AT_Commands::AT_P1,
-        TXB_AT_Commands::AT_P2,
-        TXB_AT_Commands::AT_IS,
-        TXB_AT_Commands::AT_ID,
-        TXB_AT_Commands::AT_SC,
-        TXB_AT_Commands::AT_SD,
-        TXB_AT_Commands::AT_ZS,
-        TXB_AT_Commands::AT_NJ,
-        TXB_AT_Commands::AT_JN,
-        TXB_AT_Commands::AT_OP,
-        TXB_AT_Commands::AT_OI,
-        TXB_AT_Commands::AT_CH,
-        TXB_AT_Commands::AT_NC,
-        TXB_AT_Commands::AT_SH,
-        TXB_AT_Commands::AT_SL,
-        TXB_AT_Commands::AT_MY,
-        TXB_AT_Commands::AT_MP,
-        TXB_AT_Commands::AT_DH,
-        TXB_AT_Commands::AT_DL,
-        TXB_AT_Commands::AT_NI,
-        TXB_AT_Commands::AT_NH,
-        TXB_AT_Commands::AT_BH,
-        TXB_AT_Commands::AT_AR,
-        TXB_AT_Commands::AT_DD,
-        TXB_AT_Commands::AT_NT,
-        TXB_AT_Commands::AT_NO,
-        TXB_AT_Commands::AT_NP,
-        TXB_AT_Commands::AT_CR,
-        TXB_AT_Commands::AT_SE,
-        TXB_AT_Commands::AT_DE,
-        TXB_AT_Commands::AT_CI,
-        TXB_AT_Commands::AT_PL,
-        TXB_AT_Commands::AT_PM,
-        TXB_AT_Commands::AT_PP,
-        TXB_AT_Commands::AT_EE,
-        TXB_AT_Commands::AT_EO,
-        TXB_AT_Commands::AT_KY,
-        TXB_AT_Commands::AT_NK,
-        TXB_AT_Commands::AT_BD,
-        TXB_AT_Commands::AT_NB,
-        TXB_AT_Commands::AT_SB,
-        TXB_AT_Commands::AT_RO,
-        TXB_AT_Commands::AT_AP,
-        TXB_AT_Commands::AT_AO,
-        TXB_AT_Commands::AT_CT,
-        TXB_AT_Commands::AT_GT,
-        TXB_AT_Commands::AT_CC,
-        TXB_AT_Commands::AT_SM,
-        TXB_AT_Commands::AT_ST,
-        TXB_AT_Commands::AT_SP,
-        TXB_AT_Commands::AT_SN,
-        TXB_AT_Commands::AT_SO,
-        TXB_AT_Commands::AT_PO,
-        TXB_AT_Commands::AT_PR,
-        TXB_AT_Commands::AT_LT,
-        TXB_AT_Commands::AT_RP,
-        TXB_AT_Commands::AT_DO,
-        TXB_AT_Commands::AT_IR,
-        TXB_AT_Commands::AT_IC,
-        TXB_AT_Commands::AT_VV,
-        TXB_AT_Commands::AT_VR,
-        TXB_AT_Commands::AT_HV,
-        TXB_AT_Commands::AT_AI,
-        TXB_AT_Commands::AT_DB,
-        TXB_AT_Commands::AT_VSS];
+    use \XBeeZigBeeDevice\DebugHelper;
 
     /**
      * Interne Funktion des SDK.
-     *
-     * @access public
      */
-    public function Create()
+    public function Create(): void
     {
         parent::Create();
-        $this->ConnectParent('{B92E4FAA-1754-4FDC-8F7F-957C65A7ABB8}');
-        $this->RegisterPropertyBoolean('EmulateStatus', false);
-        $this->RegisterPropertyInteger('Interval', 0);
-        $this->RegisterTimer('RequestPinState', 0, 'XBee_RequestState($_IPS[\'TARGET\']);');
+        $this->RegisterPropertyBoolean(Property::EmulateStatus, false);
+        $this->RegisterPropertyInteger(Property::Interval, 0);
+        $this->RegisterAttributeString(Attribute::PinModes, '[]');
+        $this->RegisterTimer(Timer::RequestPinState, 0, 'XBEE_RequestState($_IPS[\'TARGET\']);');
     }
 
     /**
      * Interne Funktion des SDK.
-     *
-     * @access public
      */
-    public function ApplyChanges()
+    public function ApplyChanges(): void
     {
         parent::ApplyChanges();
+        $this->SetTimerInterval(Timer::RequestPinState, max($this->ReadPropertyInteger(Property::Interval), 0) * 1000);
+        $PinModes = $this->GetPinModes();
+        $this->MaintainPinVariables($PinModes, false);
+
         if (IPS_GetKernelRunlevel() != KR_READY) {
             return;
         }
-        $this->UnregisterVariable('ReplyATData');
-        $this->UnregisterVariable('FrameID');
-        if ($this->ReadPropertyInteger('Interval') > 0) {
-            $this->SetTimerInterval('RequestPinState', $this->ReadPropertyInteger('Interval') * 1000);
-        } else {
-            $this->SetTimerInterval('RequestPinState', 0);
+        // Die Pin-Konfiguration wird nur gelesen, solange sie unbekannt ist; danach über XBEE_ReadConfig.
+        if ((count($PinModes) == 0) && $this->HasActiveParent()) {
+            $this->ReadConfig();
         }
-
-        $this->ReadPinConfig();
-        $this->RequestPinState();
     }
 
-    ################## ActionHandler
+    /**
+     * Interne Funktion des SDK. Schaltet einen als Ausgang konfigurierten Pin.
+     */
+    public function RequestAction(string $Ident, mixed $Value): void
+    {
+        $this->WriteBoolean($Ident, (bool) $Value);
+    }
+
+    //################# PUBLIC
 
     /**
-     * Interne Funktion des SDK.
+     * IPS-Instanzfunktion XBEE_RequestState.
+     * Fordert den aktuellen Zustand der IO-Pins an.
      *
-     * @access public
+     * @return bool true bei Erfolg, false im Fehlerfall.
      */
-    public function RequestAction($Ident, $Value)
+    public function RequestState(): bool
     {
-        if (is_bool($Value) === false) {
-            trigger_error('Wrong Datatype for ' . $Ident, E_USER_NOTICE);
+        $Value = $this->SendAtCommand(AtCommands::Sample);
+        if ($Value === null) {
             return false;
         }
-        return $this->WriteBoolean($Ident, (bool) $Value);
-    }
-
-    ################## PUBLIC
-
-    /**
-     * IPS-Instanzfunktion 'XBEE_RequestState.
-     * Fordert den aktuellen Status der IO-Pins an.
-     *
-     * @access private
-     * @return boolean True bei erfolg, False im Fehlerfall.
-     */
-    public function RequestState()
-    {
-        if (!$this->HasActiveParent()) {
-            trigger_error('Instance has no active Parent Instance!', E_USER_NOTICE);
-            return false;
-        }
-        return $this->RequestPinState();
+        return $this->ApplySample($Value);
     }
 
     /**
-     * IPS-Instanzfunktion 'XBEE_ReadConfig.
-     * Fordert die aktuelle Konfiguration der IO-Pins an.
+     * IPS-Instanzfunktion XBEE_ReadConfig.
+     * Liest die Konfiguration der IO-Pins und richtet die Statusvariablen danach ein.
      *
-     * @access public
-     * @return boolean True bei erfolg, False im Fehlerfall.
+     * @return bool true bei Erfolg, false im Fehlerfall.
      */
-    public function ReadConfig()
+    public function ReadConfig(): bool
     {
-        if (!$this->HasActiveParent()) {
-            trigger_error('Instance has no active Parent Instance!', E_USER_NOTICE);
-            return false;
-        }
-        return $this->ReadPinConfig();
-    }
-
-    /**
-     * IPS-Instanzfunktion 'XBEE_WriteBoolean.
-     * Steuert einen Digital IO-Pin des Node.
-     *
-     * @access public
-     * @param string $Pin Der zu setzende Pin.
-     * @param bool $Value Der neue Wert des Pin.
-     * @result bool  True bei Erlof, False im Fehlerfall.
-     */
-    public function WriteBoolean(string $Pin, bool $Value)
-    {
-        try {
-            if ($Pin == '') {
-                throw new Exception('Pin is not Set!');
-            }
-            if (!in_array($Pin, $this->DPin_Name)) {
-                throw new Exception('Pin not exists!');
-            }
-            $VarID = @$this->GetIDForIdent($Pin);
-            if ($VarID === false) {
-                throw new Exception('Pin not exists! Try WriteParameter.');
-            }
-            if (IPS_GetVariable($VarID)['VariableType'] !== 0) {
-                throw new Exception('Wrong Datatype for ' . $VarID);
-            }
-            if ($Value === true) {
-                $ValueStr = 0x05;
-            } else {
-                $ValueStr = 0x04;
-            }
-            $CMDData = new TXB_CMD_Data($Pin, chr($ValueStr));
-            $ResultCMDData = $this->Send($CMDData);
-            if (is_null($ResultCMDData)) {
+        $PinModes = [];
+        foreach (PinMode::Pins as $Pin) {
+            $Value = $this->SendAtCommand($Pin);
+            if ($Value === null) {
+                // Nach dem ersten Fehler folgen keine weiteren Anfragen.
                 return false;
             }
-            if ($ResultCMDData->ATCommand != $CMDData->ATCommand) {
-                throw new Exception('Wrong Command received.');
+            if (strlen($Value) != 1) {
+                echo sprintf($this->Translate('Unexpected response for pin %s.'), $Pin) . PHP_EOL;
+                return false;
             }
-            if ($this->ReadPropertyBoolean('EmulateStatus')) {
-                $this->SetValue($Pin, $Value);
-            }
-            return true;
-        } catch (Exception $ex) {
-            trigger_error($ex, E_USER_NOTICE);
-            return false;
+            $PinModes[$Pin] = ord($Value);
         }
+        $this->WriteAttributeString(Attribute::PinModes, json_encode($PinModes));
+        $this->MaintainPinVariables($PinModes, true);
+        return true;
     }
 
     /**
-     * IPS-Instanzfunktion 'XBEE_WriteParameter.
+     * IPS-Instanzfunktion XBEE_WriteBoolean.
+     * Schaltet einen als digitalen Ausgang konfigurierten Pin.
+     *
+     * @param string $Pin   Name des Pins (D0–D7, P0–P2).
+     * @param bool   $Value Neuer Zustand.
+     *
+     * @return bool true bei Erfolg, false im Fehlerfall.
+     */
+    public function WriteBoolean(string $Pin, bool $Value): bool
+    {
+        if (!in_array($Pin, PinMode::Pins)) {
+            echo sprintf($this->Translate('Pin %s does not exist.'), $Pin) . PHP_EOL;
+            return false;
+        }
+        $PinModes = $this->GetPinModes();
+        if (!in_array($PinModes[$Pin] ?? PinMode::Disabled, [PinMode::OutputLow, PinMode::OutputHigh])) {
+            echo sprintf($this->Translate('Pin %s is not configured as output.'), $Pin) . PHP_EOL;
+            return false;
+        }
+        $Mode = $Value ? PinMode::OutputHigh : PinMode::OutputLow;
+        if ($this->SendAtCommand($Pin, chr($Mode)) === null) {
+            return false;
+        }
+        $PinModes[$Pin] = $Mode;
+        $this->WriteAttributeString(Attribute::PinModes, json_encode($PinModes));
+        if ($this->ReadPropertyBoolean(Property::EmulateStatus)) {
+            $this->SetValue($Pin, $Value);
+        }
+        return true;
+    }
+
+    /**
+     * IPS-Instanzfunktion XBEE_WriteParameterHex.
      * Schreibt einen Parameter in den Node.
      *
-     * @access public
-     * @param string $Parameter Der zu beschreibene Parameter.
-     * @param string $Value Der Wert des Parameters als Byte-String.
-     * @result bool  True bei Erlof, False im Fehlerfall.
+     * @param string $Parameter AT-Kommando des Parameters.
+     * @param string $Value     Wert hex-kodiert, z. B. '2710'.
+     *
+     * @return bool true bei Erfolg, false im Fehlerfall.
      */
-    public function WriteParameter(string $Parameter, string $Value)
+    public function WriteParameterHex(string $Parameter, string $Value): bool
     {
-        try {
-            if ($Value == '') {
-                throw new Exception('Value is empty!');
-            }
-            if (!in_array($Parameter, $this->AT_WriteCommand)) {
-                throw new Exception('Unknown Parameter: ' . $Parameter);
-            }
-            $CMDData = new TXB_CMD_Data($Parameter, $Value);
-            $ResultCMDData = $this->Send($CMDData);
-            if (is_null($ResultCMDData)) {
-                return false;
-            }
-            if ($ResultCMDData->ATCommand != $CMDData->ATCommand) {
-                throw new Exception('Wrong Command received.');
-            }
-            return true;
-        } catch (Exception $ex) {
-            trigger_error($ex, E_USER_NOTICE);
+        if ($Value === '') {
+            echo $this->Translate('Value is empty.') . PHP_EOL;
             return false;
         }
-    }
-
-    /**
-     * IPS-Instanzfunktion 'XBEE_ReadParameter.
-     * Sendet eine Leseanfrage für einen Parameter an den Node.
-     *
-     * @access public
-     * @param string $Parameter Der abzufragende Parameter.
-     * @result bool|string Der Wert des Parameters als Byte-String. False im Fehlerfall.
-     */
-    public function ReadParameter(string $Parameter)
-    {
-        try {
-            if (!in_array($Parameter, $this->AT_ReadCommand)) {
-                throw new Exception('Unknown Parameter: ' . $Parameter);
-            }
-            $CMDData = new TXB_CMD_Data($Parameter, '');
-            $ResultCMDData = $this->Send($CMDData);
-            if (is_null($ResultCMDData)) {
-                return false;
-            }
-            if ($ResultCMDData->ATCommand != $CMDData->ATCommand) {
-                throw new Exception('Wrong Command received.');
-            }
-            return $ResultCMDData->Data;
-        } catch (Exception $ex) {
-            trigger_error($ex, E_USER_NOTICE);
+        if (!ctype_xdigit($Value) || (strlen($Value) % 2 != 0)) {
+            echo $this->Translate('Value is not a valid hex string.') . PHP_EOL;
             return false;
         }
-    }
-
-    ################## Datapoints
-
-    /**
-     * Empfängt Daten vom Parent (Splitter oder Gateway).
-     *
-     * @access public
-     * @param string $JSONString Das empfangene API-Objekt als JSON-kodierter String vom Parent.
-     * @result bool Immer True
-     */
-    public function ReceiveData($JSONString)
-    {
-        $Data = json_decode($JSONString);
-
-        $APIData = new TXB_API_Data($Data);
-        $this->SendDebug('Receive', $APIData, 1);
-        switch ($APIData->APICommand) {
-            case TXB_API_Commands::AT_Command_Responde:
-            case TXB_API_Commands::Remote_AT_Command_Responde:
-                // bail out... answer to late
-                break;
-            case TXB_API_Commands::Transmit_Status:
-                // hey data why are you here ???  Not for me... bail out
-                break;
-            case TXB_API_Commands::Node_Identification_Indicator:
-                // additional data ?!
-                break;
-            case TXB_API_Commands::IO_Data_Sample_Rx:
-                // gotcha
-                $this->DecodeIOSample($APIData->Data);
+        if (!in_array($Parameter, AtCommands::Writable)) {
+            echo sprintf($this->Translate('Unknown parameter: %s'), $Parameter) . PHP_EOL;
+            return false;
+        }
+        $Bytes = (string) hex2bin($Value);
+        if ($this->SendAtCommand($Parameter, $Bytes) === null) {
+            return false;
+        }
+        if (in_array($Parameter, PinMode::Pins) && (strlen($Bytes) == 1)) {
+            // Geänderte Pin-Konfiguration übernehmen.
+            $PinModes = $this->GetPinModes();
+            $PinModes[$Parameter] = ord($Bytes);
+            $this->WriteAttributeString(Attribute::PinModes, json_encode($PinModes));
+            $this->MaintainPinVariables($PinModes, true);
         }
         return true;
     }
 
     /**
-     * Wertet ein AT-Befehl der IO-Pins aus und konfiguriert entsprechend die IPS-Variablen.
+     * IPS-Instanzfunktion XBEE_ReadParameterHex.
+     * Liest einen Parameter des Node.
      *
-     * @access private
-     * @param TXB_CMD_Data $CMDData AT-Paket mit dem Status des IO-Pins.
-     * @return boolean True bei Erflog, sonst false.
+     * @param string $Parameter AT-Kommando des Parameters.
+     *
+     * @return string Wert hex-kodiert in Großbuchstaben, z. B. '21A7'. Im Fehlerfall erhält der Aufrufer false (Fehlermeldung).
      */
-    private function DecodePinConfig(TXB_CMD_Data $CMDData)
+    public function ReadParameterHex(string $Parameter): string
     {
-        if ($CMDData->Status != TXB_AT_Command_Status::OK) {
-            $this->SendDebug('Command Status Error', TXB_AT_Command_Status::ToString($CMDData->Status), 0);
-            trigger_error(TXB_AT_Command_Status::ToString($CMDData->Status), E_USER_NOTICE);
-            return false;
+        if (!in_array($Parameter, AtCommands::Readable)) {
+            echo sprintf($this->Translate('Unknown parameter: %s'), $Parameter) . PHP_EOL;
+            return '';
         }
-        switch ($CMDData->ATCommand) {
-            case TXB_AT_Commands::AT_D0:
-            case TXB_AT_Commands::AT_D1:
-            case TXB_AT_Commands::AT_D2:
-            case TXB_AT_Commands::AT_D3:
-            case TXB_AT_Commands::AT_D4:
-            case TXB_AT_Commands::AT_D5:
-            case TXB_AT_Commands::AT_D6:
-            case TXB_AT_Commands::AT_D7:
-            case TXB_AT_Commands::AT_P0:
-            case TXB_AT_Commands::AT_P1:
-            case TXB_AT_Commands::AT_P2:
-                if (strlen($CMDData->Data) != 1) {
-                    $this->SendDebug('Wrong size for data:', $CMDData, 0);
-                    trigger_error('Wrong size for data.', E_USER_NOTICE);
-                    return false;
-                }
-                switch (ord($CMDData->Data)) {
-                    case 0:
-                    case 1:
-                        $VarID = @$this->GetIDForIdent($CMDData->GetCommand());
-                        if ($VarID > 0) {
-                            $this->DisableAction($CMDData->GetCommand());
-                            IPS_SetVariableCustomProfile($VarID, '');
-                        }
-                        break;
-                    case 2:
-
-                        $VarID = $this->RegisterVariableInteger('A' . $CMDData->GetCommand(), 'A' . $CMDData->GetCommand(), '', 0);
-                        $this->DisableAction('A' . $CMDData->GetCommand());
-                        break;
-                    case 3:
-                        $VarID = $this->RegisterVariableBoolean($CMDData->GetCommand(), $CMDData->GetCommand(), '', 0);
-                        $this->DisableAction($CMDData->GetCommand());
-                        break;
-                    case 4:
-                        $VarID = $this->RegisterVariableBoolean($CMDData->GetCommand(), $CMDData->GetCommand(), '~Switch', 0);
-                        $this->EnableAction($CMDData->GetCommand());
-                        $this->SetValue($CMDData->GetCommand(), false);
-                        break;
-                    case 5:
-                        $VarID = $this->RegisterVariableBoolean($CMDData->GetCommand(), $CMDData->GetCommand(), '~Switch', 0);
-                        $this->EnableAction($CMDData->GetCommand());
-                        $this->SetValue($CMDData->GetCommand(), true);
-
-                        break;
-                }
-                break;
-            case TXB_AT_Commands::AT_IS:
-                return $this->DecodeIOSample(chr(01) . $CMDData->Data);
-        }
-        return true;
+        $Value = $this->SendAtCommand($Parameter);
+        return ($Value === null) ? '' : strtoupper(bin2hex($Value));
     }
 
     /**
-     * Dekodiert ein empfangenen Datensatz mit den Statu der IO-Pins und führt die IPS-Variablen nach.
+     * IPS-Instanzfunktion XBEE_WriteParameter.
      *
-     * @access private
-     * @return boolean Immer True.
+     * @deprecated Wird mit Version 3.10 entfernt, ersetzt durch XBEE_WriteParameterHex.
+     *             Ab Symcon 10.0 müssen Zeichenketten gültiges UTF-8 sein, Byte-Strings sind damit nicht mehr möglich.
+     *
+     * @param string $Parameter AT-Kommando des Parameters.
+     * @param string $Value     Wert als Byte-String.
+     *
+     * @return bool true bei Erfolg, false im Fehlerfall.
      */
-    private function DecodeIOSample($Data)
+    public function WriteParameter(string $Parameter, string $Value): bool
     {
-        $ActiveDPins = unpack('n', substr($Data, 2, 2))[1];
-        $ActiveAPins = ord($Data[4]);
-        if ($ActiveDPins != 0) {
-            $PinValue = unpack('n', substr($Data, 5, 2))[1];
-            foreach ($this->DPin_Name as $Index => $Pin_Name) {
-                if ($Pin_Name == '') {
-                    continue;
-                }
-                $Bit = pow(2, $Index);
-                if (($ActiveDPins & $Bit) == $Bit) {
-                    $VarID = @$this->GetIDForIdent($Pin_Name);
-                    if ($VarID === false) {
-                        $this->RegisterVariableBoolean($Pin_Name, $Pin_Name);
+        $this->LogMessage(sprintf($this->Translate('%s is deprecated and will be removed in version 3.10. Use %s instead.'), 'XBEE_WriteParameter', 'XBEE_WriteParameterHex'), KL_WARNING);
+        return $this->WriteParameterHex($Parameter, bin2hex($Value));
+    }
+
+    /**
+     * IPS-Instanzfunktion XBEE_ReadParameter.
+     *
+     * @deprecated Wird mit Version 3.10 entfernt, ersetzt durch XBEE_ReadParameterHex.
+     *             Ab Symcon 10.0 müssen Zeichenketten gültiges UTF-8 sein, Byte-Strings sind damit nicht mehr möglich.
+     *
+     * @param string $Parameter AT-Kommando des Parameters.
+     *
+     * @return string Wert als Byte-String. Im Fehlerfall erhält der Aufrufer false (Fehlermeldung).
+     */
+    public function ReadParameter(string $Parameter): string
+    {
+        $this->LogMessage(sprintf($this->Translate('%s is deprecated and will be removed in version 3.10. Use %s instead.'), 'XBEE_ReadParameter', 'XBEE_ReadParameterHex'), KL_WARNING);
+        return (string) hex2bin($this->ReadParameterHex($Parameter));
+    }
+
+    //################# DATENAUSTAUSCH
+
+    /**
+     * Empfängt ein IO-Sample vom Splitter.
+     */
+    public function ReceiveData(string $JSONString): string
+    {
+        $Data = json_decode($JSONString, true);
+        if (isset($Data['Sample'])) {
+            $this->ApplySample((string) hex2bin($Data['Sample']));
+        }
+        return '';
+    }
+
+    //################# PRIVATE
+
+    /**
+     * Liefert die gespeicherte Pin-Konfiguration.
+     *
+     * @return array<string, int> Pin => Modus, leer wenn sie noch nie gelesen wurde.
+     */
+    private function GetPinModes(): array
+    {
+        $PinModes = json_decode($this->ReadAttributeString(Attribute::PinModes), true);
+        return is_array($PinModes) ? $PinModes : [];
+    }
+
+    /**
+     * Richtet die Statusvariablen nach der Pin-Konfiguration ein. Es werden keine Variablen gelöscht.
+     *
+     * @param array<string, int> $PinModes  Pin => Modus.
+     * @param bool               $SetValues true: Zustand der Ausgänge aus dem Modus übernehmen.
+     */
+    private function MaintainPinVariables(array $PinModes, bool $SetValues): void
+    {
+        foreach ($PinModes as $Pin => $Mode) {
+            $Pin = (string) $Pin;
+            switch ($Mode) {
+                case PinMode::Analog:
+                    // Analogeingänge gibt es nur an D0–D3, im Sample heißen sie AD0–AD3.
+                    if (in_array('A' . $Pin, IOSample::AnalogPins)) {
+                        $this->RegisterVariableInteger('A' . $Pin, 'A' . $Pin, self::AnalogPresentation());
                     }
-                    $this->SetValue($Pin_Name, (($PinValue & $Bit) == $Bit));
-                }
+                    break;
+                case PinMode::DigitalInput:
+                    $this->RegisterVariableBoolean($Pin, $Pin, self::InputPresentation());
+                    $this->DisableAction($Pin);
+                    break;
+                case PinMode::OutputLow:
+                case PinMode::OutputHigh:
+                    $this->RegisterVariableBoolean($Pin, $Pin, self::OutputPresentation());
+                    $this->EnableAction($Pin);
+                    if ($SetValues) {
+                        $this->SetValue($Pin, $Mode == PinMode::OutputHigh);
+                    }
+                    break;
+                default:
+                    // Deaktivierter Pin: Eine vorhandene Variable bleibt, lässt sich aber nicht mehr schalten.
+                    if ($this->VariableExists($Pin)) {
+                        $this->DisableAction($Pin);
+                    }
+                    break;
             }
         }
-        if ($ActiveAPins != 0) {
-            $i = 0;
-            foreach ($this->APin_Name as $Index => $Pin_Name) {
-                if ($Pin_Name == '') {
-                    continue;
-                }
-                $Bit = pow(2, $Index);
-                if (($ActiveAPins & $Bit) == $Bit) {
-                    $PinAValue = 0;
-                    $PinAValue = unpack('n', substr($Data, 7 + ($i * 2), 2))[1];
-                    $PinAValue = $PinAValue * 1.171875;
+        if ($this->VariableExists(Variables::Supply)) {
+            $this->RegisterVariableFloat(Variables::Supply, $this->Translate('Supply voltage'), self::SupplyPresentation());
+        }
+    }
 
-                    if ($Pin_Name == 'VSS') {
-                        $VarID = @$this->GetIDForIdent($Pin_Name);
-                        if ($VarID === false) {
-                            $this->RegisterVariableFloat('VSS', 'VSS', '~Volt');
-                        }
-                        $this->SetValue($Pin_Name, $PinAValue / 1000);
-                    } else {
-                        $VarID = @$this->GetIDForIdent($Pin_Name);
-                        if ($VarID === false) {
-                            $VarID = $this->RegisterVariableInteger($Pin_Name, $Pin_Name);
-                        }
-                        $this->SetValue($Pin_Name, $PinAValue);
-                    }
-                    $i++;
-                }
+    /**
+     * Übernimmt ein IO-Sample (beginnend mit „Anzahl Samples“) in die Statusvariablen.
+     * Fehlende Variablen werden angelegt, vorhandene nicht verändert.
+     */
+    private function ApplySample(string $Data): bool
+    {
+        try {
+            $Sample = IOSample::Decode($Data);
+        } catch (ProtocolException $Exception) {
+            $this->SendDebug('Sample error', $Exception->getMessage(), 0);
+            return false;
+        }
+        $this->SendDebug('Sample', json_encode($Sample), 0);
+        foreach ($Sample['Digital'] as $Pin => $State) {
+            if (!$this->VariableExists($Pin)) {
+                $this->RegisterVariableBoolean($Pin, $Pin, self::InputPresentation());
             }
+            $this->SetValue($Pin, $State);
+        }
+        foreach ($Sample['Analog'] as $Pin => $Raw) {
+            if (!$this->VariableExists($Pin)) {
+                $this->RegisterVariableInteger($Pin, $Pin, self::AnalogPresentation());
+            }
+            $this->SetValue($Pin, (int) round(IOSample::ToMillivolt($Raw)));
+        }
+        if ($Sample['Supply'] !== null) {
+            if (!$this->VariableExists(Variables::Supply)) {
+                $this->RegisterVariableFloat(Variables::Supply, $this->Translate('Supply voltage'), self::SupplyPresentation());
+            }
+            $this->SetValue(Variables::Supply, round(IOSample::ToMillivolt($Sample['Supply']) / 1000, 3));
         }
         return true;
     }
 
     /**
-     * Fordert die aktuelle Konfiguration der IO-Pins an.
-     *
-     * @access private
-     * @return boolean True bei erfolg, False im Fehlerfall.
+     * Prüft, ob die Instanz eine Statusvariable mit diesem Ident hat.
      */
-    private function ReadPinConfig()
+    private function VariableExists(string $Ident): bool
     {
-        foreach ($this->DPin_Name as $Pin) {
-            if ($Pin == '') {
-                continue;
-            }
-            $CMDData = new TXB_CMD_Data($Pin, '');
-            $ResultCMDData = $this->Send($CMDData);
-            if (is_null($ResultCMDData)) {
-                return false;
-            }
-            if ($this->DecodePinConfig($ResultCMDData) === false) {
-                return false;
-            }
-        }
+        return (int) @$this->GetIDForIdent($Ident) > 0;
     }
 
     /**
-     * Fordert den aktuellen Status der IO-Pins an.
+     * Sendet ein AT-Kommando an den Node und gibt Fehler an den Aufrufer aus.
      *
-     * @access private
-     * @return boolean True bei erfolg, False im Fehlerfall.
+     * @return ?string Wert der Antwort, null im Fehlerfall.
      */
-    private function RequestPinState()
+    private function SendAtCommand(string $Command, string $Value = ''): ?string
     {
-        $CMDData = new TXB_CMD_Data(TXB_AT_Commands::AT_IS, '');
-        $ResultCMDData = $this->Send($CMDData);
-        if (is_null($ResultCMDData)) {
-            return false;
-        }
-        return $this->DecodePinConfig($ResultCMDData);
-    }
-
-    /**
-     * Versendet ein TXB_CMD_Data-Objekt und empfängt die Antwort.
-     *
-     * @access private
-     * @param TXB_CMD_Data $CMDData Das Objekt welches versendet werden soll.
-     * @result TXB_CMD_Data|null Enthält die Antwort oder NULL im Fehlerfall.
-     */
-    private function Send(TXB_CMD_Data $CMDData)
-    {
-        try {
-            if (!$this->HasActiveParent()) {
-                throw new Exception('Instance has no active Parent.');
-            }
-            $this->SendDebug('Send', $CMDData, 0);
-            $APIData = new TXB_API_Data($CMDData);
-            $this->SendDebug('Send', $APIData, 0);
-            $JSONString = $APIData->ToJSONString('{C2813FBB-CBA1-4A92-8896-C8BC32A82BA4}');
-            $anwser = $this->SendDataToParent($JSONString);
-            if ($anwser === false) {
-                $this->SendDebug('Response', 'No valid answer', 0);
-                return null;
-            }
-            $result = unserialize($anwser);
-            $this->SendDebug('Response', $result, 0);
-            if (($result->APICommand != TXB_API_Commands::AT_Command_Responde) && ($result->APICommand != TXB_API_Commands::Remote_AT_Command_Responde)) {
-                throw new Exception('Wrong APIFrame in Result');
-            }
-            $ResultCMDData = new TXB_CMD_Data($result->Data);
-            $this->SendDebug('Response', $ResultCMDData, 0);
-            if ($ResultCMDData->Status == TXB_AT_Command_Status::OK) {
-                return $ResultCMDData;
-            }
-            throw new Exception('Error on Transmit:' . TXB_AT_Command_Status::ToString($ResultCMDData->Status));
-        } catch (Exception $exc) {
-            trigger_error($exc->getMessage(), E_USER_NOTICE);
+        if (!$this->HasActiveParent()) {
+            echo $this->Translate('Instance has no active parent.') . PHP_EOL;
             return null;
         }
+        // Netzwerkschlüssel erscheinen nicht im Debug.
+        $Secret = in_array($Command, AtCommands::Secret);
+        $this->SendDebug('Send ' . $Command, $Secret ? '' : $Value, 1);
+        $Reply = Reply::Decode($this->SendDataToParent(json_encode([
+            'DataID'  => GUID::DeviceToParent,
+            'Command' => $Command,
+            'Value'   => bin2hex($Value)
+        ])));
+        if ($Reply === null) {
+            echo $this->Translate('No response from parent.') . PHP_EOL;
+            return null;
+        }
+        if (isset($Reply['Error'])) {
+            echo $Reply['Error'] . PHP_EOL;
+            return null;
+        }
+        if ($Reply['Status'] != AtStatus::Ok) {
+            echo sprintf($this->Translate('Command %s failed: %s'), $Command, $this->Translate(AtStatus::ToString($Reply['Status']))) . PHP_EOL;
+            return null;
+        }
+        $this->SendDebug('Response ' . $Command, $Secret ? '' : $Reply['Value'], 1);
+        return $Reply['Value'];
+    }
+
+    /** Darstellung eines digitalen Eingangs. */
+    private static function InputPresentation(): array
+    {
+        return ['PRESENTATION' => VARIABLE_PRESENTATION_VALUE_PRESENTATION];
+    }
+
+    /** Darstellung eines digitalen Ausgangs. */
+    private static function OutputPresentation(): array
+    {
+        return ['PRESENTATION' => VARIABLE_PRESENTATION_SWITCH];
+    }
+
+    /** Darstellung eines Analogeingangs (mV). */
+    private static function AnalogPresentation(): array
+    {
+        return ['PRESENTATION' => VARIABLE_PRESENTATION_VALUE_PRESENTATION, 'SUFFIX' => ' mV'];
+    }
+
+    /** Darstellung der Versorgungsspannung (V). */
+    private static function SupplyPresentation(): array
+    {
+        return ['PRESENTATION' => VARIABLE_PRESENTATION_VALUE_PRESENTATION, 'SUFFIX' => ' V', 'DIGITS' => 2];
     }
 }
 

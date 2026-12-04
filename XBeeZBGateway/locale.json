@@ -1,10 +1,30 @@
 {
     "translations": {
         "de": {
-            "Node Discovery:": "Node Discovery:",
+            "XBee ZigBee Gateway": "XBee ZigBee Gateway",
+            "API 2 (escaped)": "API 2 (maskiert)",
+            "Node Discovery interval": "Intervall für Node Discovery",
             "seconds": "Sekunden",
             "Node Discovery": "Node Discovery",
-            "This module is free for non-commercial use,\r\nDonations in support of the author are accepted here:": "Dieses Modul ist für die nicht kommerzielle Nutzung kostenlos,\r\nSchenkungen als Unterstützung für den Autor werden hier akzeptiert:"
+            "Modem status": "Modem-Status",
+            "No response from coordinator.": "Keine Antwort vom Coordinator.",
+            "API mode of the coordinator does not match the configuration.": "Der API-Modus des Coordinators passt nicht zur Konfiguration.",
+            "Node %s is unknown.": "Der Node %s ist unbekannt.",
+            "Hardware reset": "Hardware-Reset",
+            "Watchdog timer reset": "Reset durch Watchdog",
+            "Joined network": "Netzwerk beigetreten",
+            "Disassociated": "Vom Netzwerk getrennt",
+            "Config error / sync lost": "Konfigurationsfehler / Synchronisation verloren",
+            "Coordinator realignment": "Coordinator neu ausgerichtet",
+            "Coordinator started": "Coordinator gestartet",
+            "Network security key was updated": "Netzwerkschlüssel wurde aktualisiert",
+            "Network woke up": "Netzwerk aufgewacht",
+            "Network went to sleep": "Netzwerk schläft",
+            "Voltage supply limit exceeded": "Versorgungsspannung überschritten",
+            "Modem configuration changed while join in progress": "Modem-Konfiguration während des Beitritts geändert",
+            "Stack error": "Stack-Fehler",
+            "Donations in support of the author are accepted here:": "Schenkungen als Unterstützung für den Autor werden hier akzeptiert:",
+            "Instance has no active parent.": "Die Instanz hat keine aktive übergeordnete Instanz."
         }
     }
 }

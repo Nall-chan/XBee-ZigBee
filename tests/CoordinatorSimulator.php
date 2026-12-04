@@ -114,6 +114,7 @@ class CoordinatorSimulator
     {
         $this->Escaped = $Escaped;
         $this->Local = new SimulatedNode($Addr64, "\x00\x00", $Name, Node::Coordinator);
+        $this->Local->Parameters['AP'] = $Escaped ? "\x02" : "\x01";
     }
 
     public function AddNode(SimulatedNode $Node): SimulatedNode

@@ -4,9 +4,9 @@
     "name": "XBee ZigBee Library",
     "url": "https://github.com/Nall-chan/XBee-ZigBee",
     "compatibility": {
-        "version": "5.0"
+        "version": "9.0"
     },
-    "version": "2.1",
-    "build": 115,
-    "date": 1485102803
+    "version": "3.0",
+    "build": 116,
+    "date": 1796376340
 }

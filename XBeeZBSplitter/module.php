@@ -9,260 +9,164 @@ declare(strict_types=1);
  * @package       XBeeZigBee
  * @file          module.php
  * @author        Michael Tröger <nall4chan@gmail.com>
- * @copyright     2018 Michael Tröger
+ * @copyright     2015-2026 Michael Tröger
  * @license       https://creativecommons.org/licenses/by-nc-sa/4.0/ CC BY-NC-SA 4.0
- * @version       2.2
- *
+ * @version       3.0
  */
-require_once __DIR__ . '/../libs/XBeeZBClass.php';  // diverse Klassen
+require_once __DIR__ . '/../libs/XBeeModule.php';
+
+eval('declare(strict_types=1);namespace XBeeZigBeeSplitter {?>' . file_get_contents(__DIR__ . '/../libs/helper/DebugHelper.php') . '}');
+
+use XBeeZigBee\DeliveryStatus;
+use XBeeZigBee\GUID;
+use XBeeZigBee\Kind;
+use XBeeZigBee\Property;
+use XBeeZigBee\Reply;
+use XBeeZigBee\Status;
 
 /**
- * XBZBSplitter ist die Klasse für einen remote XBee. (Router oder EndDevice)
- * Erweitert ipsmodule
+ * XBeeZigBeeSplitter ist die Klasse für einen entfernten XBee (Router oder EndDevice).
+ * Reicht die serielle Schnittstelle des Node und dessen IO-Daten an die Kinder weiter.
  */
-class XBZBSplitter extends IPSModule
+class XBeeZigBeeSplitter extends IPSModuleStrict
 {
-    use DebugHelper;
-    use InstanceStatus;
+    use \XBeeZigBeeSplitter\DebugHelper;
+
+    /** Größte Nutzdatenmenge eines Transmit Request in Bytes. */
+    private const MaxPayload = 66;
 
     /**
      * Interne Funktion des SDK.
-     *
-     * @access public
      */
-    public function Create()
+    public function Create(): void
     {
         parent::Create();
-        $this->ConnectParent('{B92E4FAA-1754-4FDC-8F7F-957C65A7ABB8}');
-        $this->RegisterPropertyString('NodeName', '');
+        $this->RegisterPropertyString(Property::NodeName, '');
     }
 
     /**
      * Interne Funktion des SDK.
-     *
-     * @access public
      */
-    public function ApplyChanges()
+    public function ApplyChanges(): void
     {
         parent::ApplyChanges();
-        $this->SetReceiveDataFilter('.*"NodeName":"' . $this->ReadPropertyString('NodeName') . '".*');
-        if (IPS_GetKernelRunlevel() != KR_READY) {
-            return;
-        }
-        $this->UnregisterVariable('TransmitStatus');
-        $this->UnregisterVariable('FrameID');
-        if ($this->ReadPropertyString('NodeName') == '') {
-            $this->SetStatus(202);
-        } else {
-            $this->SetStatus(102);
-        }
-        $this->SetSummary($this->ReadPropertyString('NodeName') . ' (unknown)');
+        $NodeName = $this->ReadPropertyString(Property::NodeName);
+        // Der Name steht JSON-kodiert im Datenpaket und darf den regulären Ausdruck nicht verändern.
+        $this->SetReceiveDataFilter('.*"NodeName":"' . preg_quote(substr((string) json_encode($NodeName), 1, -1), '/') . '".*');
+        $this->SetSummary($NodeName);
+        $this->SetStatus(($NodeName == '') ? Status::NoNodeName : IS_ACTIVE);
     }
 
-    ################## DATAPOINT RECEIVE FROM CHILD
-
     /**
-     * Nimmt das API-Paket eines Childs, versendet diese und gibt die Antwort zurück.
-     *
-     * @access public
-     * @param type $JSONString Der JSON-kodierten String vom IPS-Datenaustausch.
-     * @return bool|string Die seriellisierte Antwort oder false im Fehlerfall.
+     * Interne Funktion des SDK. Mehrere Splitter teilen sich ein Gateway.
      */
-    public function ForwardData($JSONString)
+    public function GetCompatibleParents(): string
     {
-        $Data = json_decode($JSONString);
-        switch ($Data->DataID) {
-            case '{79827379-F36E-4ADA-8A95-5F8D1DC92FA9}': //SendText
-                return $this->ForwardDataFromChild(utf8_decode($Data->Buffer));
-            case '{C2813FBB-CBA1-4A92-8896-C8BC32A82BA4}': //CMD
-                $APIData = new TXB_API_Data($Data);
-                try {
-                    if ($APIData->APICommand == TXB_API_Commands::AT_Command) {
-                        $APIData->APICommand = TXB_API_Commands::Remote_AT_Command;
-                        $APIData->Data = chr(0x02) . $APIData->Data;
-                    }
-                    $APIResponse = $this->Send($APIData);
-                    return serialize($APIResponse);
-                } catch (Exception $exc) {
-                    trigger_error($exc->getMessage(), E_USER_NOTICE);
-                    return serialize(null);
-                }
-        }
+        return json_encode(['type' => 'connect', 'moduleIDs' => [GUID::Gateway]]);
     }
 
-    ################## Datapoints PARENT
+    //################# DATENAUSTAUSCH
 
     /**
-     * Empfängt Daten vom Parent (Gateway).
+     * Nimmt Daten eines Kindes entgegen: Nutzdaten für die serielle Schnittstelle des Node oder ein AT-Kommando eines Device.
      *
-     * @access public
-     * @param string $JSONString Das empfangene API-Objekt als JSON-kodierter String vom Parent.
-     * @result bool Immer True
+     * @return string Bei einem AT-Kommando die Antwort (siehe \XBeeZigBee\Reply), sonst leer.
      */
-    public function ReceiveData($JSONString)
+    public function ForwardData(string $JSONString): string
     {
-        $Data = json_decode($JSONString);
-        $APIData = new TXB_API_Data($Data);
-        $this->SendDebug('Receive', $APIData, 1);
-        switch ($APIData->APICommand) {
-            case TXB_API_Commands::Node_Identification_Indicator:
-                $Parent = bin2hex($APIData->ExtractNodeAddr16());
-                $Typ = ord($APIData->Data[0]);
-                if ($Typ == 1) {
-                    $Typ = 'Router';
-                } elseif ($Typ == 2) {
-                    $Typ = 'End Device';
-                } else {
-                    $Typ = 'unknown';
+        $Data = json_decode($JSONString, true);
+        switch ($Data['DataID'] ?? '') {
+            case GUID::SerialTX:
+                $this->Transmit((string) hex2bin($Data['Buffer']));
+                return '';
+            case GUID::DeviceToParent:
+                $Error = $this->CheckReady();
+                if ($Error != '') {
+                    return Reply::Error($Error);
                 }
-                $Value = ' (' . $Typ . ' over ' . $Parent . ')';
-                $this->SetSummary($this->ReadPropertyString('NodeName') . $Value);
-
-                break;
-            case TXB_API_Commands::Transmit_Status:
-            case TXB_API_Commands::Remote_AT_Command_Responde:
-                $this->SendDebug('WARN', 'Late Receive', 0);
-                break;
-            case TXB_API_Commands::Receive_Paket:
-                $Receive_Status = ord($APIData->Data[0]);
-                $this->SendDebug('Receive_Status', TXB_Receive_Status::ToString($Receive_Status), 1);
-                if (($Receive_Status & TXB_Receive_Status::Packet_Acknowledged) == TXB_Receive_Status::Packet_Acknowledged) {
-                    $this->SendDebug('Receive_Paket(OK)', substr($APIData->Data, 1), 1);
-                    $this->SendDataToChild(substr($APIData->Data, 1));
-                } else {
-                    $this->SendDebug('ReceivePaket(Error:' . bin2hex($Receive_Status) . ')', substr($APIData->Data, 1), 1);
-                }
-                break;
-            case TXB_API_Commands::IO_Data_Sample_Rx:
-            default:
-                $this->SendDataToDevice($APIData);
-                break;
+                return $this->SendDataToParent(json_encode([
+                    'DataID'   => GUID::SplitterToGateway,
+                    'NodeName' => $this->ReadPropertyString(Property::NodeName),
+                    'Kind'     => Kind::AtCommand,
+                    'Command'  => $Data['Command'],
+                    'Value'    => $Data['Value']
+                ]));
         }
-        return true;
+        return '';
     }
 
-    ################## Forward Serial Data
+    /**
+     * Empfängt die Daten des eigenen Node vom Gateway.
+     */
+    public function ReceiveData(string $JSONString): string
+    {
+        $Data = json_decode($JSONString, true);
+        switch ($Data['Kind'] ?? '') {
+            case Kind::Receive:
+                $this->SendDebug('Receive', (string) hex2bin($Data['Payload']), 1);
+                $this->SendDataToChildren(json_encode(['DataID' => GUID::SerialRX, 'Buffer' => $Data['Payload']]));
+                break;
+            case Kind::IOSample:
+                $this->SendDebug('IO sample', (string) hex2bin($Data['Sample']), 1);
+                $this->SendDataToChildren(json_encode(['DataID' => GUID::ParentToDevice, 'Sample' => $Data['Sample']]));
+                break;
+            case Kind::NodeInfo:
+                $this->SendDebug('Node info', 'Type ' . $Data['DeviceType'] . ', parent ' . $Data['Parent'], 0);
+                break;
+        }
+        return '';
+    }
+
+    //################# PRIVATE
 
     /**
-     * Nimmt Nutzdaten entgegen und versendet diese an die serielle Schnittstelle des Ziel-Node.
+     * Prüft, ob gesendet werden kann.
      *
-     * @access private
-     * @param string $Data Der ByteString mit Nutzdaten.
-     * @return boolean True wenn Gegenseite alle Daten empfangen und quittiert hat, sonst false.
+     * @return string Übersetzter Fehlertext, leer wenn alles in Ordnung ist.
      */
-    private function ForwardDataFromChild(string $Data)
+    private function CheckReady(): string
     {
-        if ($this->HasActiveParent() === false) {
-            trigger_error('Instance has no active Parent Instance!', E_USER_NOTICE);
+        if ($this->ReadPropertyString(Property::NodeName) == '') {
+            return $this->Translate('Node Identifier is empty.');
+        }
+        if (!$this->HasActiveParent()) {
+            return $this->Translate('Instance has no active parent.');
+        }
+        return '';
+    }
+
+    /**
+     * Sendet Nutzdaten in Blöcken an die serielle Schnittstelle des Node. Nach dem ersten Fehler wird abgebrochen.
+     */
+    private function Transmit(string $Payload): bool
+    {
+        $Error = $this->CheckReady();
+        if ($Error != '') {
+            echo $Error . PHP_EOL;
             return false;
         }
-        $Max = 66;
-        if (strlen($Data) < $Max) {
-            $Max = strlen($Data);
-        }
-        $SendOk = true;
-        while (strlen($Data) > 0) {
-            try {
-                $this->SendDebug('Forward', substr($Data, 0, $Max), 1);
-                $this->RequestSendData(substr($Data, 0, $Max));
-            } catch (Exception $ex) {
-                trigger_error($ex->getMessage(), E_USER_NOTICE);
-                $SendOk = false;
+        foreach (str_split($Payload, self::MaxPayload) as $Block) {
+            $this->SendDebug('Transmit', $Block, 1);
+            $Reply = Reply::Decode($this->SendDataToParent(json_encode([
+                'DataID'   => GUID::SplitterToGateway,
+                'NodeName' => $this->ReadPropertyString(Property::NodeName),
+                'Kind'     => Kind::Transmit,
+                'Payload'  => bin2hex($Block)
+            ])));
+            if ($Reply === null) {
+                echo $this->Translate('No response from gateway.') . PHP_EOL;
+                return false;
             }
-            $Data = substr($Data, $Max);
-            if (strlen($Data) < $Max) {
-                $Max = strlen($Data);
+            if (isset($Reply['Error'])) {
+                echo $Reply['Error'] . PHP_EOL;
+                return false;
+            }
+            if ($Reply['Delivery'] != DeliveryStatus::Success) {
+                echo sprintf($this->Translate('Transmission failed: %s'), $this->Translate(DeliveryStatus::ToString($Reply['Delivery']))) . PHP_EOL;
+                return false;
             }
         }
-        return $SendOk;
-    }
-
-    /**
-     * Nimmt bis zu 66 Byte Nutzdaten entgegen und versendet diese an die serielle Schnittstelle des Ziel-Node.
-     *
-     * @access private
-     * @param string $Data Der ByteString mit Nutzdaten.
-     * @return boolean True wenn Gegenseite den Empfang quittiert hat.
-     * @throws Exception Enthält den Fehler, wenn das Paket nicht erfolgreich übertragen wurde.
-     */
-    private function RequestSendData(string $Data)
-    {
-        $APIData = new TXB_API_Data();
-        $APIData->APICommand = TXB_API_Commands::Transmit_Request;
-        $APIData->Data = chr(0x00) . chr(0x00) . $Data;
-        $this->SendDebug('Transmit_Request', $Data, 1);
-        $APIResponse = $this->Send($APIData);
-        if (is_null($APIResponse)) {
-            return;
-        }
-        if ($APIResponse->APICommand != TXB_API_Commands::Transmit_Status) {
-            throw new Exception('Wrong response in frame.');
-        }
-        $this->SendDebug('TX_Status_Received:Retry', $APIResponse->Data[0], 1);
-        $this->SendDebug('TX_Status_Received:Status', TXB_Transmit_Status::ToString(ord($APIResponse->Data[1])), 1);
-        $this->SendDebug('TX_Status_Received:Discovery', $APIResponse->Data[2], 1);
-        if (ord($APIResponse->Data[1]) == TXB_Transmit_Status::OK) {
-            //$this->SendDebug('TX_Status', 'OK', 0);
-            return true;
-        }
-        //$this->SendDebug('TX_Status', 'Error: ' . TXB_Transmit_Status::ToString(ord($APIResponse->Data[1])), 0);
-        throw new Exception('Error on Transmit:' . TXB_Transmit_Status::ToString(ord($APIResponse->Data[1])));
-    }
-
-    ################## PRIVATE
-
-    /**
-     * Versendet ein TXB_API_Data-Objekt und empfängt die Antwort.
-     *
-     * @access private
-     * @param TXB_API_Data $APIData Das Objekt welches versendet werden soll.
-     * @result TXB_API_Data|null Enthält die Antwort oder NULL im Fehlerfall.
-     */
-    private function Send(TXB_API_Data $APIData)
-    {
-        if (!$this->HasActiveParent()) {
-            throw new Exception('Intance has no active parent.', E_USER_NOTICE);
-        }
-        if ($this->ReadPropertyString('NodeName') == '') {
-            throw new Exception('NodeName not set.', E_USER_NOTICE);
-        }
-        $APIData->NodeName = $this->ReadPropertyString('NodeName');
-        $this->SendDebug('Send', $APIData, 0);
-        $JSONString = $APIData->ToJSONString('{5971FB22-3F96-45AE-916F-AE3AC8CA8782}');
-        $anwser = $this->SendDataToParent($JSONString);
-        if ($anwser === false) {
-            $this->SendDebug('Response', 'No valid answer or timeout', 0);
-            return null;
-        }
-        $APIResponse = unserialize($anwser);
-        $this->SendDebug('Response', $APIResponse, 1);
-        return $APIResponse;
-    }
-
-    ################## DATAPOINT VARIOUS IPS-SPLITTER
-
-    /**
-     * Versendet den dekodierten Byte-Streams an die Childs (div. Splitter, Gateway, RegVar etc.)
-     *
-     * @access private
-     * @param string $Data
-     */
-    private function SendDataToChild(string $Data)
-    {
-        $JSONString = json_encode(['DataID' => '{018EF6B5-AB94-40C6-AA53-46943E824ACF}', 'Buffer' => utf8_encode($Data)]);
-        $this->SendDataToChildren($JSONString);
-    }
-
-    ################## DATAPOINTS DEVICE
-
-    /**
-     *
-     * @param TXB_API_Data $APIData
-     */
-    private function SendDataToDevice(TXB_API_Data $APIData)
-    {
-        $JSONString = $APIData->ToJSONString('{A245A1A6-2618-47B2-AF49-0EDCAB93CCD0}');
-        $this->SendDataToChildren($JSONString);
+        return true;
     }
 }
 

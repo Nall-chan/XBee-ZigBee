@@ -9,727 +9,516 @@ declare(strict_types=1);
  * @package       XBeeZigBee
  * @file          module.php
  * @author        Michael Tröger <nall4chan@gmail.com>
- * @copyright     2018 Michael Tröger
+ * @copyright     2015-2026 Michael Tröger
  * @license       https://creativecommons.org/licenses/by-nc-sa/4.0/ CC BY-NC-SA 4.0
- * @version       2.2
+ * @version       3.0
  */
-require_once __DIR__ . '/../libs/XBeeZBClass.php';  // diverse Klassen
+require_once __DIR__ . '/../libs/XBeeModule.php';
+
+eval('declare(strict_types=1);namespace XBeeZigBeeGateway {?>' . file_get_contents(__DIR__ . '/../libs/helper/BufferHelper.php') . '}');
+eval('declare(strict_types=1);namespace XBeeZigBeeGateway {?>' . file_get_contents(__DIR__ . '/../libs/helper/DebugHelper.php') . '}');
+eval('declare(strict_types=1);namespace XBeeZigBeeGateway {?>' . file_get_contents(__DIR__ . '/../libs/helper/ParentIOHelper.php') . '}');
+eval('declare(strict_types=1);namespace XBeeZigBeeGateway {?>' . file_get_contents(__DIR__ . '/../libs/helper/SemaphoreHelper.php') . '}');
+
+use XBeeZigBee\AtCommands;
+use XBeeZigBee\AtStatus;
+use XBeeZigBee\DeliveryStatus;
+use XBeeZigBee\Frame;
+use XBeeZigBee\FrameParser;
+use XBeeZigBee\FrameType;
+use XBeeZigBee\GUID;
+use XBeeZigBee\Kind;
+use XBeeZigBee\ModemStatus;
+use XBeeZigBee\Node;
+use XBeeZigBee\NodeList;
+use XBeeZigBee\Property;
+use XBeeZigBee\ProtocolException;
+use XBeeZigBee\Reply;
+use XBeeZigBee\Request;
+use XBeeZigBee\Response;
+use XBeeZigBee\Status;
+use XBeeZigBee\Timer;
+use XBeeZigBee\Variables;
 
 /**
- * XBZBGateway ist die Klasse für einen Coordinator XBee.
- * Erweitert ipsmodule
+ * XBeeZigBeeGateway ist die Klasse für einen XBee als Coordinator im API-Modus.
  *
- * @property string $Buffer Receive Buffer.
- * @property TXB_API_DataList $TransmitBuffer Liste mit allen Daten im SendQueue für den Coordinator (ohne Nodes!).
- * @property TXB_NodeList $NodeList Liste mit allen bekannten Nodes.
- * @property int $Parent Aktueller IO-Parent.
- * @property string $MAC
+ * @property string $ReceiveBuffer Noch nicht vollständig empfangene Daten vom IO.
+ * @property array $Responses Offene Anfragen: FrameID => ['Type' => erwarteter Frame-Typ, 'Frame' => ?Frame].
+ * @property int $LastFrameID Zuletzt vergebene FrameID.
+ * @property NodeList $NodeList Alle bekannten Nodes.
+ * @property int $ParentID Aktueller IO-Parent.
+ *
+ * @method bool lock(string $ident)
+ * @method void unlock(string $ident)
+ * @method int RegisterParent()
  */
-class XBZBGateway extends IPSModule
+class XBeeZigBeeGateway extends IPSModuleStrict
 {
-    use DebugHelper;
-
-    use Semaphore;
-
-    use Profile;
-
-    use InstanceStatus;
-    /**
-     * Wert einer Eigenschaft aus den InstanceBuffer lesen.
-     *
-     * @access public
-     * @param string $name Propertyname
-     * @return mixed Value of Name
-     */
-    public function __get($name)
-    {
-        //$this->SendDebug('GET_' . $name, unserialize($this->GetBuffer($name)), 0);
-        return unserialize($this->GetBuffer($name));
+    use \XBeeZigBeeGateway\DebugHelper;
+    use \XBeeZigBeeGateway\Semaphore;
+    use \XBeeZigBeeGateway\InstanceStatus;
+    use \XBeeZigBeeGateway\BufferHelper {
+        \XBeeZigBeeGateway\InstanceStatus::MessageSink as IOMessageSink;
+        \XBeeZigBeeGateway\InstanceStatus::RequestAction as IORequestAction;
     }
 
-    /**
-     * Wert einer Eigenschaft in den InstanceBuffer schreiben.
-     *
-     * @access public
-     * @param string $name Propertyname
-     * @param mixed Value of Name
-     */
-    public function __set($name, $value)
-    {
-        $this->SetBuffer($name, serialize($value));
-        //$this->SendDebug('SET_' . $name, serialize($value), 0);
-    }
+    /** Wartezeit auf die Antwort des Coordinators in Millisekunden. */
+    protected const ResponseTimeout = 5000;
+
+    /** Kleinstes Intervall für das zyklische Node Discovery in Sekunden. */
+    private const MinNDInterval = 5;
+
+    private const LockResponses = 'Responses';
+    private const LockNodeList = 'NodeList';
 
     /**
      * Interne Funktion des SDK.
-     *
-     * @access public
      */
-    public function Create()
+    public function Create(): void
     {
         parent::Create();
-        $this->RequireParent('{6DC3D946-0D31-450F-A8C6-C42DB8D7D4F1}');
-        $this->RegisterPropertyInteger('NDInterval', 60);
-        $this->RegisterPropertyBoolean('API2', false);
-        $this->Buffer = '';
-        $this->TransmitBuffer = new TXB_API_DataList();
-        $this->NodeList = new TXB_NodeList();
-        $this->MAC = '';
-        $this->RegisterTimer('NodeDiscovery', 0, 'XBee_NodeDiscovery($_IPS[\'TARGET\']);');
-        $this->RegisterTimer('NodeCommissioning', 0, 'XBee_NodeDiscovery($_IPS[\'TARGET\']);');
+        $this->RegisterPropertyInteger(Property::NDInterval, 60);
+        $this->RegisterPropertyBoolean(Property::API2, false);
+        $this->RegisterTimer(Timer::NodeDiscovery, 0, 'XBEE_NodeDiscovery($_IPS[\'TARGET\']);');
+        $this->ReceiveBuffer = '';
+        $this->Responses = [];
+        $this->LastFrameID = 0;
+        $this->NodeList = new NodeList();
+        $this->ParentID = 0;
     }
 
     /**
      * Interne Funktion des SDK.
-     *
-     * @access public
      */
-    public function Destroy()
+    public function ApplyChanges(): void
     {
-        if (!IPS_InstanceExists($this->InstanceID)) {
-            $this->UnregisterProfil('XBeeZB.ModemStatus');
-        }
-        parent::Destroy();
-    }
-
-    /**
-     * Nachrichten aus der Nachrichtenschlange verarbeiten.
-     *
-     * @access public
-     * @param int $TimeStamp
-     * @param int $SenderID
-     * @param int $Message
-     * @param array|int $Data
-     */
-    public function MessageSink($TimeStamp, $SenderID, $Message, $Data)
-    {
-        switch ($Message) {
-            case IPS_KERNELMESSAGE:
-                if ($Data[0] == KR_READY) {
-                    try {
-                        $this->KernelReady();
-                    } catch (Exception $exc) {
-                        return;
-                    }
-                }
-                break;
-            case FM_CONNECT:
-            case FM_DISCONNECT:
-                $this->ForceRefresh();
-                break;
-            case IM_CHANGESTATUS:
-                if (($SenderID == @IPS_GetInstance($this->InstanceID)['ConnectionID']) && ($Data[0] == IS_ACTIVE)) {
-                    $this->ForceRefresh();
-                }
-                break;
-        }
-    }
-
-    /**
-     * Interne Funktion des SDK.
-     *
-     * @access public
-     */
-    public function ApplyChanges()
-    {
-        $this->RegisterMessage(0, IPS_KERNELMESSAGE);
+        parent::ApplyChanges();
         $this->RegisterMessage($this->InstanceID, FM_CONNECT);
         $this->RegisterMessage($this->InstanceID, FM_DISCONNECT);
-        // Wenn Kernel nicht bereit, dann warten... KR_READY kommt ja gleich
-        parent::ApplyChanges();
+        $this->ReceiveBuffer = '';
+        $this->Responses = [];
+        $this->LastFrameID = 0;
+        $this->NodeList = new NodeList();
+
+        $this->RegisterVariableInteger(Variables::ModemStatus, $this->Translate('Modem status'), $this->ModemStatusPresentation(), 0);
+
+        $Interval = $this->ReadPropertyInteger(Property::NDInterval);
+        $this->SetTimerInterval(Timer::NodeDiscovery, ($Interval > 0) ? max($Interval, self::MinNDInterval) * 1000 : 0);
+
+        // Fremde Instanzen (Parent) erst lesen, wenn der Kernel bereit ist.
+        if (IPS_GetKernelRunlevel() != KR_READY) {
+            $this->RegisterMessage(0, IPS_KERNELSTARTED);
+            return;
+        }
+        $this->RegisterParent();
+        $this->IOChangeState($this->HasActiveParent() ? IS_ACTIVE : IS_INACTIVE);
+    }
+
+    /**
+     * Interne Funktion des SDK.
+     */
+    public function MessageSink(int $TimeStamp, int $SenderID, int $Message, array $Data): void
+    {
+        if ($Message == IPS_KERNELSTARTED) {
+            $this->UnregisterMessage(0, IPS_KERNELSTARTED);
+            $this->RegisterParent();
+            $this->IOChangeState($this->HasActiveParent() ? IS_ACTIVE : IS_INACTIVE);
+            return;
+        }
         if (IPS_GetKernelRunlevel() != KR_READY) {
             return;
         }
-        $this->UnregisterVariable('Nodes');
-        $this->UnregisterVariable('BufferIN');
-        $this->TransmitBuffer = new TXB_API_DataList();
-        if (!IPS_VariableProfileExists('XBeeZB.ModemStatus')) {
-            $this->RegisterProfileIntegerEx('XBeeZB.ModemStatus', 'Gear', '', '', [
-                [0x00, 'Hardware reset', '', -1],
-                [0x01, 'Watchdog timer reset', '', -1],
-                [0x02, 'Joined Network', '', -1],
-                [0x03, 'Disassociated', '', -1],
-                [0x04, 'Config error / sync lost', '', -1],
-                [0x05, 'Coordinator realignment', '', -1],
-                [0x06, 'Coordinator started', '', -1],
-                [0x07, 'Network security key updated', '', -1],
-                [0x0B, 'Network woke up', '', -1],
-                [0x0C, 'Network went to sleep', '', -1],
-                [0x0D, 'Voltage supply limit exceed', '', -1],
-                [0x11, 'Modem config changed while join', '', -1],
-                [0x80, 'Stack error', '', -1],
-                [0x82, 'Send/Join command without connecting from AP', '', -1],
-                [0x83, 'AP not found', '', -1],
-                [0x84, 'PSK not configured', '', -1],
-                [0x87, 'SSID not found', '', -1],
-                [0x88, 'Failed to join with security enabled', '', -1],
-                [0x8A, 'Invalid channel', '', -1],
-                [0x8E, 'Failed to join AP', '', -1]
-            ]);
-        }
-
-        if ($this->ReadPropertyInteger('NDInterval') >= 5) {
-            $this->SetTimerInterval('NodeDiscovery', $this->ReadPropertyInteger('NDInterval') * 1000);
-        } else {
-            $this->SetTimerInterval('NodeDiscovery', 0);
-        }
-
-        if (($this->ReadPropertyInteger('NDInterval') < 5) && ($this->ReadPropertyInteger('NDInterval') != 0)) {
-            echo 'Invalid Interval.';
-        }
-
-        if ($this->CheckParents()) {
-            try {
-                $this->ReadMAC();
-                $this->RequestNodeIdentifier();
-                $this->RequestNodeDiscovery();
-            } catch (Exception $exc) {
-                trigger_error($exc, E_USER_NOTICE);
-                return false;
-            }
-        }
+        $this->IOMessageSink($TimeStamp, $SenderID, $Message, $Data);
     }
 
-    ################## PUBLIC
     /**
-     * IPS-Instanzefunktion XBee_NodeDiscovery($InstanceID)
-     * Startet ein Node Discovery im Netzwerk
-     *
-     * @access public
-     * @return bool True wenn erfolgreich gestartet, sonst false.
+     * Interne Funktion des SDK.
      */
-    public function NodeDiscovery()
+    public function RequestAction(string $Ident, mixed $Value): void
     {
-        return $this->RequestNodeDiscovery();
+        $this->IORequestAction($Ident, $Value);
     }
 
-    ################## DATAPOINT RECEIVE FROM CHILD
     /**
-     * Nimmt das API-Paket eines Childs, versendet diese und gibt die Antwort zurück.
-     *
-     * @access public
-     * @param type $JSONString Der JSON-kodierten String vom IPS-Datenaustausch.
-     * @return string Die seriellisierte Antwort.
+     * Interne Funktion des SDK. Als IO kommt nur eine serielle Schnittstelle in Frage, kein XBee-Splitter.
      */
-    public function ForwardData($JSONString)
+    public function GetCompatibleParents(): string
     {
-        $Data = json_decode($JSONString);
-        $APIData = new TXB_API_Data($Data);
-        switch ($Data->DataID) {
-            case '{5971FB22-3F96-45AE-916F-AE3AC8CA8782}': //Splitter
-                if ($APIData->NodeName == '') {
-                    $this->SendDebug('NodeName ist empty', $APIData, 0);
-                    trigger_error('NodeName ist empty', E_USER_NOTICE);
-                    return serialize(null);
-                }
-                $NodeList = $this->NodeList;
-                $Node = $NodeList->GetByNodeName($APIData->NodeName);
-                if ($Node === false) {
-                    $this->SendDebug('Unkown NodeName', $APIData->NodeName, 0);
-                    trigger_error('Unknown NodeName', E_USER_NOTICE);
-                    return serialize(null);
-                }
-                break;
-            case '{C2813FBB-CBA1-4A92-8896-C8BC32A82BA4}': //CMD
-                if ($APIData->NodeName == '') {
-                    $Node = null;
-                }
-                break;
-            default:
-                return serialize(null);
-        }
-
-        $this->SendDebug('Forward', $APIData, 0);
-        $APIResponse = $this->Send($APIData, $Node);
-        return serialize($APIResponse);
+        return json_encode(['type' => 'require', 'moduleIDs' => [GUID::SerialPort]]);
     }
 
-    ################## DATAPOINTS PARENT
+    //################# PUBLIC
+
     /**
-     * Empfängt Daten vom Parent (IO).
-     * Dekodierte API-Pakete werden an ProcessAPIData übergeben.
+     * IPS-Instanzfunktion XBEE_NodeDiscovery.
+     * Startet die Suche nach Nodes im Netzwerk. Die Antworten treffen später ein.
      *
-     * @access public
-     * @param string $JSONString Der empfangene JSON-kodierte Byte-String vom Parent.
-     * @result bool Immer True
+     * @return bool true, wenn die Suche gestartet wurde.
      */
-    public function ReceiveData($JSONString)
+    public function NodeDiscovery(): bool
     {
-        $data = json_decode($JSONString);
-        $head = $this->Buffer;
-        $stream = $head . utf8_decode($data->Buffer);
-        $start = strpos($stream, chr(0x7e));
-        if ($start === false) {
-            $this->SendDebug('WAIT (Stream without 0x7e)', $stream, 1);
-            $this->Buffer = $stream;
-            return;
+        if (!$this->HasActiveParent()) {
+            echo $this->Translate('Instance has no active parent.') . PHP_EOL;
+            return false;
         }
-
-        //Paket suchen
-        if (strlen($stream) < 5) {
-            $this->SendDebug('Stream to short', $stream, 1);
-            $this->Buffer = $stream;
-            return true;
-        }
-
-        if ($start > 0) {
-            $this->SendDebug('Receive Stream (WARN - no 0x7e at Pos 0)', $stream, 1);
-        } else {
-            $this->SendDebug('Receive Stream', $stream, 1);
-        }
-
-        $packets = explode(chr(0x7E), $stream);
-        unset($packets[0]);
-        $escaped = ["\x7d\x31", "\x7d\x33", "\x7d\x5e", "\x7d\x5d"];
-        $unescaped = ["\x11", "\x13", "\x7e", "\x7d"];
-        $doescape = $this->ReadPropertyBoolean('API2');
-        foreach ($packets as $i => $rawpacket) {
-            $this->SendDebug('Receive Rawframe ' . $i, chr(0x7e) . $rawpacket, 1);
-
-            if ($doescape) {
-                (string) $packet = str_replace($escaped, $unescaped, $rawpacket);
-            } else {
-                (string) $packet = $rawpacket;
-            }
-
-            if (strlen($packet) < 2) {
-                $this->SendDebug('WARN', 'Frame to small', 0);
-                continue;
-            }
-            $this->SendDebug('Receive APIFrame ' . $i, chr(0x7e) . $rawpacket, 1);
-
-            (int) $len = ord($packet[0]) * 256 + ord($packet[1]);
-
-            if (strlen($packet) < $len + 3) {
-                if ($i == count($packets)) { // letztes Paket
-                    $this->SendDebug('WAIT', 'Frame must have ' . $len . ' Bytes. ' . (strlen($packet) - 3) . ' Bytes given.', 0);
-                    $this->Buffer = chr(0x7E) . (string) $rawpacket;
-                    return true;
-                } else {
-                    $this->SendDebug('ERROR', 'Frame must have ' . $len . ' Bytes. ' . (strlen($packet) - 3) . ' Bytes given.', 0);
-                    continue;
-                }
-            }
-            $packet = substr($packet, 2);
-            $checksum = ord($packet[strlen($packet) - 1]);
-            for ($x = 0; $x < (strlen($packet) - 1); $x++) {
-                $checksum = $checksum + ord($packet[$x]);
-            }
-
-            if (($checksum & 0xff) != 0xff) {
-                $this->SendDebug('ERROR Frame' . $i, 'Checksumm error.', 0);
-                continue;
-            }
-            $APIData = new TXB_API_Data($packet);
-            $this->ProcessAPIData($APIData);
-        }
-        $this->Buffer = '';
-
+        $this->SendFrame(Request::AtCommand($this->NextFrameID(), 'ND'));
         return true;
     }
 
+    //################# DATENAUSTAUSCH
+
     /**
-     * Wird ausgeführt wenn der Kernel hochgefahren wurde.
-     *
-     * @access protected
+     * Nimmt die Anfrage eines Splitters oder Devices entgegen, sendet sie und liefert die Antwort (siehe \XBeeZigBee\Reply).
      */
-    protected function KernelReady()
+    public function ForwardData(string $JSONString): string
     {
-        $this->ApplyChanges();
+        $Data = json_decode($JSONString, true);
+        if (!$this->HasActiveParent()) {
+            return Reply::Error($this->Translate('Instance has no active parent.'));
+        }
+        switch ($Data['DataID'] ?? '') {
+            case GUID::DeviceToParent: // AT-Kommando an den Coordinator
+                $Command = (string) $Data['Command'];
+                $Value = (string) hex2bin($Data['Value']);
+                $Frame = $this->Transact(
+                    fn (int $FrameID) => Request::AtCommand($FrameID, $Command, $Value),
+                    FrameType::AtCommandResponse
+                );
+                if ($Frame === null) {
+                    return Reply::Error($this->Translate('No response from coordinator.'));
+                }
+                $Result = Response::AtCommand($Frame);
+                return Reply::At($Result['Status'], $Result['Value']);
+            case GUID::SplitterToGateway:
+                $Node = $this->NodeList->GetByName((string) $Data['NodeName']);
+                if ($Node === null) {
+                    return Reply::Error(sprintf($this->Translate('Node %s is unknown.'), $Data['NodeName']));
+                }
+                if ($Data['Kind'] == Kind::AtCommand) {
+                    $Command = (string) $Data['Command'];
+                    $Value = (string) hex2bin($Data['Value']);
+                    $Frame = $this->Transact(
+                        fn (int $FrameID) => Request::RemoteAtCommand($FrameID, $Node->Addr64, $Node->Addr16, $Command, $Value),
+                        FrameType::RemoteAtCommandResponse
+                    );
+                    if ($Frame === null) {
+                        return Reply::Error($this->Translate('No response from coordinator.'));
+                    }
+                    $Result = Response::RemoteAtCommand($Frame);
+                    return Reply::At($Result['Status'], $Result['Value']);
+                }
+                $Payload = (string) hex2bin($Data['Payload']);
+                $Frame = $this->Transact(
+                    fn (int $FrameID) => Request::Transmit($FrameID, $Node->Addr64, $Node->Addr16, $Payload),
+                    FrameType::TransmitStatus
+                );
+                if ($Frame === null) {
+                    return Reply::Error($this->Translate('No response from coordinator.'));
+                }
+                return Reply::Transmit(Response::TransmitStatus($Frame)['Delivery']);
+        }
+        return Reply::Error('Unknown DataID');
     }
 
     /**
-     * Wird ausgeführt wenn sich der Parent ändert.
-     *
-     * @access protected
+     * Empfängt Daten vom IO und verarbeitet alle vollständigen Frames.
      */
-    protected function ForceRefresh()
+    public function ReceiveData(string $JSONString): string
     {
-        $this->ApplyChanges();
-    }
-
-    ################## PRIVATE
-    /**
-     * Prüft auf falschen Parent und trennt dann die Verbindung.
-     *
-     * @access private
-     * @return boolean True wenn Parent Aktiv, sonst false.
-     */
-    private function CheckParents()
-    {
-        $result = $this->HasActiveParent();
-        if ($result) {
-            $instance = IPS_GetInstance($this->InstanceID);
-            $parentGUID = IPS_GetInstance($instance['ConnectionID'])['ModuleInfo']['ModuleID'];
-            if ($parentGUID == '{61051B08-5B92-472B-AFB2-6D971D9B99EE}') {
-                IPS_DisconnectInstance($this->InstanceID);
-                $this->LogMessage('XB-ZB Gateway has invalid Parent.', KL_WARNING);
-                $result = false;
+        $Data = json_decode($JSONString, true);
+        $Result = FrameParser::Parse($this->ReceiveBuffer . (string) hex2bin($Data['Buffer']), $this->ReadPropertyBoolean(Property::API2));
+        $this->ReceiveBuffer = $Result->Rest;
+        foreach ($Result->Errors as $Error) {
+            $this->SendDebug('Receive error', $Error, 0);
+        }
+        foreach ($Result->Frames as $Frame) {
+            $this->SendDebug('Receive ' . FrameType::ToString($Frame->Type), $Frame->Data, 1);
+            try {
+                $this->ProcessFrame($Frame);
+            } catch (ProtocolException $Exception) {
+                $this->SendDebug('Receive error', $Exception->getMessage(), 0);
             }
         }
-        $this->GetParentData();
-        return $result;
-    }
-
-    private function ReadMAC()
-    {
-        $this->MAC = '';
-        $APIDataSH = new TXB_API_Data(TXB_API_Commands::AT_Command, TXB_AT_Commands::AT_SH);
-        $APIResponseSH = $this->Send($APIDataSH);
-        if (is_null($APIResponseSH)) {
-            return false;
-        }
-        $CMDSH = new TXB_CMD_Data($APIResponseSH->Data);
-        $APIDataSL = new TXB_API_Data(TXB_API_Commands::AT_Command, TXB_AT_Commands::AT_SL);
-        $APIResponseSL = $this->Send($APIDataSL);
-        if (is_null($APIResponseSL)) {
-            return false;
-        }
-        $CMDSL = new TXB_CMD_Data($APIResponseSL->Data);
-        $this->MAC = $CMDSH->Data . $CMDSL->Data;
+        return '';
     }
 
     /**
-     *  Leseanfrage des eigenen Identifier vom Coordinator.
-     *
-     * @access private
-     * @return bool true bei Erflog, sonst false.
+     * Wird ausgeführt, wenn sich der Status des IO ändert.
      */
-    private function RequestNodeIdentifier()
+    protected function IOChangeState(int $State): void
     {
-        $APIData = new TXB_API_Data(TXB_API_Commands::AT_Command, TXB_AT_Commands::AT_NI);
-        $APIResponse = $this->Send($APIData);
-        if (is_null($APIResponse)) {
-            return false;
+        if ($State != IS_ACTIVE) {
+            $this->SetStatus(IS_INACTIVE);
+            return;
         }
-        return $this->ProcessAT_Command_Responde(new TXB_CMD_Data($APIResponse->Data));
+        // Die Zusammenfassung zeigt die Schnittstelle des IO.
+        $this->SetSummary((string) @IPS_GetProperty($this->ParentID, 'Port'));
+        // API-Modus lesen; antwortet der Coordinator nicht, folgen keine weiteren Anfragen.
+        $Frame = $this->Transact(fn (int $FrameID) => Request::AtCommand($FrameID, AtCommands::ApiMode), FrameType::AtCommandResponse);
+        if ($Frame === null) {
+            $this->SetStatus(Status::NoResponse);
+            echo $this->Translate('No response from coordinator.') . PHP_EOL;
+            return;
+        }
+        // Annahme (an Hardware zu prüfen): AP liefert ein Byte, 1 = ohne, 2 = mit Maskierung.
+        $Result = Response::AtCommand($Frame);
+        $Expected = $this->ReadPropertyBoolean(Property::API2) ? 2 : 1;
+        if (($Result['Status'] == AtStatus::Ok) && ($Result['Value'] !== '') && (ord($Result['Value'][-1]) != $Expected)) {
+            $this->SetStatus(Status::WrongApiMode);
+            echo $this->Translate('API mode of the coordinator does not match the configuration.') . PHP_EOL;
+            return;
+        }
+        $this->SetStatus(IS_ACTIVE);
+        $this->SendFrame(Request::AtCommand($this->NextFrameID(), 'ND'));
     }
 
-    /** Startet das Node Discovery.
-     *
-     * @access private
-     * @return bool true bei Erflog, sonst false.
-     */
-    private function RequestNodeDiscovery()
-    {
-        $APIData = new TXB_API_Data(TXB_API_Commands::AT_Command, TXB_AT_Commands::AT_ND);
+    //################# PRIVATE
 
-        $APIResponse = $this->Send($APIData);
-        if (is_null($APIResponse)) {
-            return false;
+    /**
+     * Wertet einen empfangenen Frame aus.
+     */
+    private function ProcessFrame(Frame $Frame): void
+    {
+        switch ($Frame->Type) {
+            case FrameType::AtCommandResponse:
+                if ($this->StoreResponse($Frame)) {
+                    return;
+                }
+                $Result = Response::AtCommand($Frame);
+                if (($Result['Command'] == 'ND') && ($Result['Status'] == AtStatus::Ok)) {
+                    $Found = Response::NodeDiscovery($Result['Value']);
+                    $this->UpdateNode(new Node($Found['Addr64'], $Found['Addr16'], $Found['Name'], $Found['DeviceType'], $Found['Parent']));
+                    return;
+                }
+                $this->SendDebug('Late response', $Frame->Data, 1);
+                return;
+            case FrameType::RemoteAtCommandResponse:
+                $Result = Response::RemoteAtCommand($Frame);
+                $this->TouchNode($Result['Addr64'], $Result['Addr16']);
+                // no break
+                // No break. Add additional comment above this line if intentional
+            case FrameType::TransmitStatus:
+                if (!$this->StoreResponse($Frame)) {
+                    $this->SendDebug('Late response', $Frame->Data, 1);
+                }
+                return;
+            case FrameType::ModemStatus:
+                $State = Response::ModemStatus($Frame);
+                $this->SendDebug('Modem status', ModemStatus::ToString($State), 0);
+                $this->SetValue(Variables::ModemStatus, $State);
+                return;
+            case FrameType::NodeIdentification:
+                $Found = Response::NodeIdentification($Frame);
+                $this->UpdateNode(new Node($Found['Addr64'], $Found['Addr16'], $Found['Name'], $Found['DeviceType'], $Found['Parent']));
+                return;
+            case FrameType::ReceivePacket:
+                $Result = Response::ReceivePacket($Frame);
+                $Node = $this->TouchNode($Result['Addr64'], $Result['Addr16']);
+                if ($Node !== null) {
+                    $this->SendToSplitter($Node, Kind::Receive, ['Options' => $Result['Options'], 'Payload' => bin2hex($Result['Payload'])]);
+                }
+                return;
+            case FrameType::IOSample:
+                $Result = Response::IOSample($Frame);
+                $Node = $this->TouchNode($Result['Addr64'], $Result['Addr16']);
+                if ($Node !== null) {
+                    // Das Sample wird roh weitergereicht (ab „Anzahl Samples“), dekodiert wird im Device.
+                    $this->SendToSplitter($Node, Kind::IOSample, ['Sample' => bin2hex(substr($Frame->Data, 11))]);
+                }
+                return;
         }
-        return $APIResponse;
+        $this->SendDebug('Unsupported frame', FrameType::ToString($Frame->Type), 0);
     }
 
     /**
-     * Setzt die IPS-Variable vom Modem Status
-     *
-     * @access private
-     * @param int $State Der neue Modem Status
+     * Trägt einen Node in die Liste ein und meldet ihn an die Splitter.
      */
-    private function SetState(int $State)
+    private function UpdateNode(Node $Node): void
     {
-        $VarID = @$this->GetIDForIdent('ModemStatus');
-        if ($VarID === false) {
-            $this->RegisterVariableInteger('ModemStatus', 'ModemStatus', 'XBeeZB.ModemStatus');
+        $this->SendDebug('Node', $Node->Name . ' ' . bin2hex($Node->Addr64) . ' ' . bin2hex($Node->Addr16), 0);
+        if ($this->lock(self::LockNodeList)) {
+            $NodeList = $this->NodeList;
+            $NodeList->Update($Node);
+            $this->NodeList = $NodeList;
+            $this->unlock(self::LockNodeList);
         }
-        $this->SetValueInteger('ModemStatus', $State);
+        $this->SendToSplitter($Node, Kind::NodeInfo, ['DeviceType' => $Node->DeviceType, 'Parent' => bin2hex($Node->Parent)]);
     }
 
     /**
-     * Wertet eine empfangenes API-Paket aus
-     *
-     * @access private
-     * @param TXB_API_Data $APIData Das auszuwertende API-Paket.
-     * @throws Exception Wenn die NodeListe nicht aktualisiert werden konnte.
+     * Sucht den Absender eines Frames und führt dessen 16-Bit-Adresse nach.
      */
-    private function ProcessAPIData(TXB_API_Data $APIData)
+    private function TouchNode(string $Addr64, string $Addr16): ?Node
     {
-        $this->SendDebug('ProcessAPIData', $APIData, 0);
-        switch ($APIData->APICommand) {
-            case TXB_API_Commands::AT_Command_Responde:
-                if ($this->UpdateTransmitBuffer($APIData) === false) {
-                    $this->ProcessAT_Command_Responde(new TXB_CMD_Data($APIData->Data));
-                    $this->SendDataToDevice($APIData);
-                }
-                break;
-            case TXB_API_Commands::Modem_Status:
-                $this->SendDebug('API_Modem_Status: ', TXB_Modem_Status::ToString(ord($APIData->Data[0])), 1);
-                $this->SetState(ord($APIData->Data[0]));
-                break;
-            case TXB_API_Commands::Transmit_Status:
-                $NodeAddr16 = $APIData->ExtractNodeAddr16();
-                $NodeList = $this->NodeList;
-                $Node = $NodeList->GetByNodeAddr16($NodeAddr16);
-                if ($Node === false) {
-                    $this->SendDebug('unkown NodeAddr16', $NodeAddr16, 1);
-                } else {
-                    $APIData->NodeName = $Node->NodeName;
-                    $this->SendDebug('Transmit_Status: ', $APIData->Data, 1);
-                    $this->UpdateTransmitBuffer($APIData);
-                }
-                break;
-            case TXB_API_Commands::Node_Identification_Indicator:
-                $Node = new TXB_Node();
-                $Node->NodeAddr64 = $APIData->ExtractNodeAddr64();
-                $Node->NodeAddr16 = $APIData->ExtractNodeAddr16();
-                $APIData->Data = substr($APIData->Data, 11); // Bytes wegwerfen....
-                $Node->NodeName = $APIData->ExtractString();
-                $this->SendDebug('Node_Identification_Indicator: Addr64', $Node->NodeAddr64, 1);
-                $this->SendDebug('Node_Identification_Indicator: Addr16', $Node->NodeAddr16, 1);
-                $this->SendDebug('Node_Identification_Indicator: Name', $Node->NodeName, 0);
-                if ($this->lock('NodeList') === false) {
-                    throw new Exception('NodeList is locked.');
-                }
-                $NodeList = $this->NodeList;
-                $NodeList->Update($Node);
+        $Node = null;
+        if ($this->lock(self::LockNodeList)) {
+            $NodeList = $this->NodeList;
+            $Known = $NodeList->GetByAddr64($Addr64);
+            if (($Known !== null) && ($Known->Addr16 !== $Addr16)) {
+                $NodeList->Touch($Addr64, $Addr16);
                 $this->NodeList = $NodeList;
-                $this->unlock('NodeList');
-                $APIData->NodeName = $Node->NodeName;
-                $this->SendDataToSplitter($APIData);
-                break;
-            case TXB_API_Commands::Receive_Paket:
-            case TXB_API_Commands::IO_Data_Sample_Rx:
-            case TXB_API_Commands::Remote_AT_Command_Responde:
-                $NodeAddr64 = $APIData->ExtractNodeAddr64();
-                $NodeAddr16 = $APIData->ExtractNodeAddr16();
-                $NodeList = $this->NodeList;
-                $Node1 = $NodeList->GetByNodeAddr64($NodeAddr64);
-                $Node2 = $NodeList->GetByNodeAddr16($NodeAddr16);
-                if ($Node1 === false) {
-                    $this->SendDebug('unkown NodeAddr64', $NodeAddr64, 1);
-                    break;
-                }
-                if ($Node2 === false) {
-                    $this->SendDebug('unkown NodeAddr16', $NodeAddr16, 1);
-                    break;
-                }
-
-                if ($Node1->NodeName != $Node2->NodeName) {
-                    $this->SendDebug('NodeAddr64 <> NodeAddr16', $NodeAddr64, 1);
-                    $this->SendDebug('NodeAddr64 <> NodeAddr16', $NodeAddr16, 1);
-                    break;
-                }
-                $APIData->NodeName = $Node1->NodeName;
-                $this->SendDebug(TXB_API_Commands::ToString($APIData->APICommand), $APIData->Data, 1);
-                if ($APIData->APICommand == TXB_API_Commands::Remote_AT_Command_Responde) {
-                    $this->UpdateTransmitBuffer($APIData);
-                } else {
-                    $this->SendDataToSplitter($APIData);
-                }
-                break;
-            default:
-                $this->SendDebug('Ungültiger API Frame(' . bin2hex(chr($APIData->APICommand)) . ')', $APIData->Data, 1);
-                break;
+            }
+            $Node = $Known;
+            $this->unlock(self::LockNodeList);
         }
+        if ($Node === null) {
+            $this->SendDebug('Unknown node', bin2hex($Addr64), 0);
+        }
+        return $Node;
     }
 
     /**
-     * Wertet eine empfangenes AT-Paket aus
-     *
-     * @access private
-     * @param TXB_CMD_Data $CMDData Das auszuwertende AT-Paket.
-     * @return bool True wenn das Commando verarbeitet wurde, sonst false.
+     * Sendet Daten eines Node an die Splitter. Der Empfangsfilter der Splitter wählt über den Node-Namen aus.
      */
-    private function ProcessAT_Command_Responde(TXB_CMD_Data $CMDData)
+    private function SendToSplitter(Node $Node, string $Kind, array $Data): void
     {
-        $this->SendDebug('Decode ATCommand', $CMDData, 0);
+        $this->SendDataToChildren(json_encode(array_merge([
+            'DataID'   => GUID::GatewayToSplitter,
+            'NodeName' => mb_convert_encoding($Node->Name, 'UTF-8', 'ISO-8859-1'),
+            'Kind'     => $Kind
+        ], $Data)));
+    }
 
-        if ($CMDData->Status != TXB_AT_Command_Status::OK) {
-            $this->SendDebug('AT_Command_Responde: Status ERROR', TXB_AT_Command_Status::ToString($CMDData->Status), 0);
+    /**
+     * Vergibt die nächste freie FrameID (1–255).
+     */
+    private function NextFrameID(?int $ExpectedType = null): int
+    {
+        if (!$this->lock(self::LockResponses)) {
+            return 0;
+        }
+        $Responses = $this->Responses;
+        $FrameID = $this->LastFrameID;
+        do {
+            $FrameID = ($FrameID % 255) + 1;
+        } while (array_key_exists($FrameID, $Responses) && (count($Responses) < 255));
+        $this->LastFrameID = $FrameID;
+        if ($ExpectedType !== null) {
+            $Responses[$FrameID] = ['Type' => $ExpectedType, 'Frame' => null];
+            $this->Responses = $Responses;
+        }
+        $this->unlock(self::LockResponses);
+        return $FrameID;
+    }
+
+    /**
+     * Legt eine Antwort ab, wenn eine Anfrage mit dieser FrameID und diesem Typ offen ist.
+     */
+    private function StoreResponse(Frame $Frame): bool
+    {
+        $FrameID = Response::FrameID($Frame);
+        if (!$this->lock(self::LockResponses)) {
             return false;
         }
-        switch ($CMDData->ATCommand) {
-            case TXB_AT_Commands::AT_ND:
-                $Node = new TXB_Node();
-                $Node->NodeAddr16 = $CMDData->ExtractNodeAddr16();
-                $Node->NodeAddr64 = $CMDData->ExtractNodeAddr64();
-                $Node->NodeName = $CMDData->ExtractString();
-                $this->SendDebug('AT_Command_Responde::XB_AT_ND', $Node->NodeName, 0);
-                $this->SendDebug('Command_Responde_ND: Addr64', $Node->NodeAddr64, 1);
-                $this->SendDebug('Command_Responde_ND: Addr16', $Node->NodeAddr16, 1);
-                $this->SendDebug('Command_Responde_ND: Name', $Node->NodeName, 0);
-                if ($this->lock('NodeList') === false) {
-                    throw new Exception('NodeList is locked.');
-                }
-                $NodeList = $this->NodeList;
-                $NodeList->Update($Node);
-                $this->NodeList = $NodeList;
-                $this->unlock('NodeList');
-                $APIData = new TXB_API_Data(TXB_API_Commands::Node_Identification_Indicator, $CMDData->Data);
-                $APIData->NodeName = $Node->NodeName;
-                $this->SendDataToSplitter($APIData);
-                return true;
-            case TXB_AT_Commands::AT_NI:
-                $this->SetSummary($CMDData->ExtractString());
-                return true;
+        $Responses = $this->Responses;
+        $Found = isset($Responses[$FrameID]) && ($Responses[$FrameID]['Type'] == $Frame->Type) && ($Responses[$FrameID]['Frame'] === null);
+        if ($Found && ($Frame->Type == FrameType::AtCommandResponse) && (substr($Frame->Data, 1, 2) == 'ND')) {
+            // Antworten eines Node Discovery treffen verzögert ein und gehören nie zu einer wartenden Anfrage.
+            $Found = false;
         }
-        return false;
+        if ($Found) {
+            $Responses[$FrameID]['Frame'] = $Frame;
+            $this->Responses = $Responses;
+        }
+        $this->unlock(self::LockResponses);
+        return $Found;
     }
 
     /**
-     * Fügt ein empfangenes API-Paket in den Transmit-Buffer ein.
+     * Sendet eine Anfrage und wartet auf die Antwort.
      *
-     * @access private
-     * @param TXB_API_Data $APIData Das einzufügene API-Paket.
-     * @return boolean True wenn erfolgreich, sonst false
-     */
-    private function UpdateTransmitBuffer(TXB_API_Data $APIData)
-    {
-        if (!$this->lock('TransmitBuffer')) {
-            trigger_error('TransmitBuffer is locked', E_USER_NOTICE);
-            return false;
-        }
-        $TransmitBuffer = $this->TransmitBuffer;
-        if ($TransmitBuffer->Update($APIData)) {
-            $this->TransmitBuffer = $TransmitBuffer;
-            $this->unlock('TransmitBuffer');
-            return true;
-        }
-        $this->unlock('TransmitBuffer');
-        return false;
-    }
-
-    ################## DATAPOINTS SPLITTER
-    /**
-     * Versendet ein API-Paket an die Splitter
+     * @param callable $Build        Erzeugt den Frame zur übergebenen FrameID.
+     * @param int      $ExpectedType Frame-Typ der Antwort.
      *
-     * @access private
-     * @param TXB_API_Data $APIData
+     * @return ?Frame null bei Zeitüberschreitung.
      */
-    private function SendDataToSplitter(TXB_API_Data $APIData)
+    private function Transact(callable $Build, int $ExpectedType): ?Frame
     {
-        $Data = $APIData->ToJSONString('{0C541DDF-CE0F-4113-A76F-B4836015212B}');
-        $this->SendDataToChildren($Data);
-    }
-
-    ################## DATAPOINTS DEVICE
-    /**
-     * Versendet ein API-Paket an die Devices
-     *
-     * @access private
-     * @param TXB_API_Data $APIData
-     */
-    private function SendDataToDevice(TXB_API_Data $APIData)
-    {
-        $JSONString = $APIData->ToJSONString('{A245A1A6-2618-47B2-AF49-0EDCAB93CCD0}');
-        $this->SendDataToChildren($JSONString);
-    }
-    /*
-        public function Test()
-        {
-            $Node = new TXB_Node();
-            $Node->NodeAddr64 = $this->MAC; // "\x00\x00\x00\x00\x00\x00\xff\xff";
-            $Node->NodeAddr16 = "\xff\xfe";
-            $Data = "\x00"; //src_endpoint
-            $Data .= "\x00"; //dest_endpoint
-            $Data .= "\x00\x32"; //cluster
-            $Data .= "\x00\x00"; //profile ZDP_PROFILE_ID
-            $Data .= "\x00"; //broadcast_radius
-            $Data .= "\x00"; //options
-            $Data .= "\x12\x01"; // oder 01 00 ???
-            $APIData = new TXB_API_Data(TXB_API_Commands::TX_Explicit, $Data);
-            //$this->Send($APIData, $Node);
-            $Data = "\x00"; //src_endpoint
-            $Data .= "\x00"; //dest_endpoint
-            $Data .= "\x00\x31"; //cluster
-            $Data .= "\x00\x00"; //profile ZDP_PROFILE_ID
-            $Data .= "\x00"; //broadcast_radius
-            $Data .= "\x00"; //options
-            $Data .= "\x01\x00"; // oder 01 00 ???
-            $APIData = new TXB_API_Data(TXB_API_Commands::TX_Explicit, $Data);
-            $this->Send($APIData, $Node);
-        }
-     */
-    /**
-     * Versendet ein TXB_API_Data-Objekt und empfängt die Antwort.
-     *
-     * @access private
-     * @param TXB_API_Data $APIData Das Objekt welches versendet werden soll.
-     * @param TXB_Node|NULL $Node Der Node an welchen der Frame adressiert wird.
-     * @result TXB_API_Data|bool|null Enthält die Antwort oder true/false bei Paketen ohne Quittung oder NULL im Fehlerfall.
-     */
-    private function Send(TXB_API_Data $APIData, TXB_Node $Node = null)
-    {
-        try {
-            if ($this->HasActiveParent() === false) {
-                throw new Exception('Instance has no active Parent Instance!');
-            }
-
-            if ($APIData->FrameID !== 0) {
-                if (!$this->lock('TransmitBuffer')) {
-                    throw new Exception('TransmitBuffer is locked');
-                }
-                $TransmitBuffer = $this->TransmitBuffer;
-                $APIData->FrameID = $TransmitBuffer->Add();
-                if ($APIData->Data === TXB_AT_Commands::AT_ND) {
-                    $TransmitBuffer->Remove($APIData->FrameID);
-                }
-                $this->TransmitBuffer = $TransmitBuffer;
-                $this->unlock('TransmitBuffer');
-            }
-            $this->SendDebug('Send', $APIData, 0);
-            $Frame = $APIData->ToFrame($this->ReadPropertyBoolean('API2'), $Node);
-            $this->SendDebug('Send', $Frame, 1);
-
-            $this->SendDataToParent(json_encode(['DataID' => '{79827379-F36E-4ADA-8A95-5F8D1DC92FA9}', 'Buffer' => utf8_encode($Frame)]));
-
-            if ($APIData->FrameID !== 0) {
-                if ($APIData->Data === TXB_AT_Commands::AT_ND) {
-                    return true;
-                }
-                $APIResponse = $this->WaitForResponse($APIData->FrameID);
-                $this->SendDebug('Response', $APIResponse, 1);
-                return $APIResponse;
-            }
-            return true;
-        } catch (Exception $ex) {
-            trigger_error($ex->getMessage(), E_USER_NOTICE);
+        $FrameID = $this->NextFrameID($ExpectedType);
+        if ($FrameID == 0) {
             return null;
         }
+        $this->SendFrame($Build($FrameID));
+        $Result = null;
+        // Die Frist gilt nach der Uhr: Das Lesen des Puffers kann unter Last selbst lange dauern.
+        $Deadline = microtime(true) + static::ResponseTimeout / 1000;
+        do {
+            $Result = $this->Responses[$FrameID]['Frame'] ?? null;
+            if ($Result !== null) {
+                break;
+            }
+            usleep(10000);
+        } while (microtime(true) < $Deadline);
+        if ($this->lock(self::LockResponses)) {
+            $Responses = $this->Responses;
+            unset($Responses[$FrameID]);
+            $this->Responses = $Responses;
+            $this->unlock(self::LockResponses);
+        }
+        if ($Result === null) {
+            $this->SendDebug('Timeout', 'FrameID ' . $FrameID, 0);
+        } elseif ($Result->Type == FrameType::TransmitStatus) {
+            $this->SendDebug('Transmit status', DeliveryStatus::ToString(Response::TransmitStatus($Result)['Delivery']), 0);
+        }
+        return $Result;
     }
 
     /**
-     * Wartet auf eine Antwort.
-     *
-     * @access private
-     * @param int $FrameID Die Frame-ID auf die gewartet wird.
-     * @result TXB_API_Data Enthält das API-Paket mit der Antwort.
-     * @throws Exception Wenn Frame nicht gefunden wurde.
+     * Sendet einen Frame an den IO.
      */
-    private function WaitForResponse(int $FrameID)
+    private function SendFrame(Frame $Frame): void
     {
-        try {
-            for ($i = 0; $i < 500; $i++) {
-                $TransmitBuffer = $this->TransmitBuffer;
-                $Data = $TransmitBuffer->Get($FrameID);
-                if ($Data === false) {
-                    $this->unlock('TransmitBuffer');
-                    $this->SendDebug('ERROR', 'Frame ' . $FrameID . ' not found in TransmitBuffer.', 0);
-                    throw new Exception('Frame ' . $FrameID . ' not found in TransmitBuffer.');
-                }
-                if ($Data !== null) {
-                    if ($this->lock('TransmitBuffer')) {
-                        $TransmitBuffer = $this->TransmitBuffer;
-                        $TransmitBuffer->Remove($FrameID);
-                        $this->TransmitBuffer = $TransmitBuffer;
-                        $this->unlock('TransmitBuffer');
-                        return $Data;
-                    }
-                }
-                IPS_Sleep(10);
-            }
-            if ($this->lock('TransmitBuffer')) {
-                $TransmitBuffer = $this->TransmitBuffer;
-                $TransmitBuffer->Remove($FrameID);
-                $this->TransmitBuffer = $TransmitBuffer;
-                $this->unlock('TransmitBuffer');
-            }
-            $this->SendDebug('ERROR', 'Wait for response timed out.', 0);
-            throw new Exception('Wait for response timed out.');
-        } catch (Exception $exc) {
-            throw $exc;
+        $this->SendDebug('Send ' . FrameType::ToString($Frame->Type), $this->MaskKeys($Frame), 1);
+        $this->SendDataToParent(json_encode([
+            'DataID' => GUID::SerialTX,
+            'Buffer' => bin2hex($Frame->ToBytes($this->ReadPropertyBoolean(Property::API2)))
+        ]));
+    }
+
+    /**
+     * Liefert die Daten eines Frames für das Debug. Netzwerkschlüssel (KY, NK) werden nicht ausgegeben.
+     */
+    private function MaskKeys(Frame $Frame): string
+    {
+        $Offset = ($Frame->Type == FrameType::AtCommand) ? 1 : (($Frame->Type == FrameType::RemoteAtCommand) ? 12 : -1);
+        if (($Offset >= 0) && in_array(substr($Frame->Data, $Offset, 2), AtCommands::Secret)) {
+            return substr($Frame->Data, 0, $Offset + 2);
         }
+        return $Frame->Data;
+    }
+
+    /**
+     * Darstellung der Variable Modem-Status: Wertanzeige mit einem Text je Zustand.
+     */
+    private function ModemStatusPresentation(): array
+    {
+        $Intervals = [];
+        foreach (ModemStatus::Names as $Value => $Text) {
+            $Intervals[] = [
+                'IntervalMinValue' => $Value,
+                'IntervalMaxValue' => $Value,
+                'ConstantActive'   => true,
+                'ConstantValue'    => $this->Translate($Text),
+                'ConversionFactor' => 1,
+                'PrefixActive'     => false,
+                'PrefixValue'      => '',
+                'SuffixActive'     => false,
+                'SuffixValue'      => '',
+                'DigitsActive'     => false,
+                'DigitsValue'      => 0,
+                'IconActive'       => false,
+                'IconValue'        => '',
+                'ColorActive'      => false,
+                'ColorValue'       => -1
+            ];
+        }
+        return [
+            'PRESENTATION'     => VARIABLE_PRESENTATION_VALUE_PRESENTATION,
+            'ICON'             => 'microchip',
+            'INTERVALS_ACTIVE' => true,
+            'INTERVALS'        => json_encode($Intervals)
+        ];
     }
 }
 

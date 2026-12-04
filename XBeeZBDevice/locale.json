@@ -1,12 +1,32 @@
 {
     "translations": {
         "de": {
-            "Pin Read Timer:": "Pin lesen:",
+            "XBee ZigBee Device": "XBee ZigBee Gerät",
+            "Interval for requesting the pin states": "Intervall für die Abfrage der Pin-Zustände",
             "seconds": "Sekunden",
-            "Emulate Status": "Status emulieren",
-            "Request State": "Pins auslesen",
-            "Read Config": "Konfiguration lesen",
-            "This module is free for non-commercial use,\r\nDonations in support of the author are accepted here:": "Dieses Modul ist für die nicht kommerzielle Nutzung kostenlos,\r\nSchenkungen als Unterstützung für den Autor werden hier akzeptiert:"
+            "Emulate status": "Status emulieren",
+            "Request state": "Pins auslesen",
+            "Read configuration": "Konfiguration lesen",
+            "Supply voltage": "Versorgungsspannung",
+            "No response from parent.": "Keine Antwort von der übergeordneten Instanz.",
+            "Unexpected response for pin %s.": "Unerwartete Antwort für Pin %s.",
+            "Pin %s does not exist.": "Pin %s existiert nicht.",
+            "Pin %s is not configured as output.": "Pin %s ist nicht als Ausgang konfiguriert.",
+            "Value is empty.": "Der Wert ist leer.",
+            "Unknown parameter: %s": "Unbekannter Parameter: %s",
+            "Command %s failed: %s": "Kommando %s fehlgeschlagen: %s",
+            "OK": "OK",
+            "Error": "Fehler",
+            "Invalid command": "Ungültiges Kommando",
+            "Invalid parameter": "Ungültiger Parameter",
+            "Transmission failure": "Übertragungsfehler",
+            "No secure session": "Keine sichere Sitzung",
+            "Encryption error": "Verschlüsselungsfehler",
+            "Command was sent insecurely": "Kommando wurde unsicher gesendet",
+            "Donations in support of the author are accepted here:": "Schenkungen als Unterstützung für den Autor werden hier akzeptiert:",
+            "Instance has no active parent.": "Die Instanz hat keine aktive übergeordnete Instanz.",
+            "Value is not a valid hex string.": "Der Wert ist keine gültige Hex-Zeichenkette.",
+            "%s is deprecated and will be removed in version 3.10. Use %s instead.": "%s ist veraltet und wird mit Version 3.10 entfernt. Stattdessen %s verwenden."
         }
     }
 }
